@@ -35,6 +35,7 @@ struct OfficeInformation {
   int16_t codexRemaining[2] = {-1, -1};
   int32_t codexWindow[2] = {};
   uint32_t codexReset[2] = {};
+  char meetingCode[25] = {};
   char slack[8] = {};
   char officeStatus[40] = {};
 };

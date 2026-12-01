@@ -124,7 +124,7 @@ void run(void *) {
       JsonDocument payload, reply;
       payload.to<JsonObject>();
       const char *action = pairing ? "pair" : checkin ? "checkin" : completed ? "focus" : "status";
-      if (!strcmp(action, "status")) payload["displayVersion"] = 1;
+      if (!strcmp(action, "status")) payload["displayVersion"] = 2;
       if (!strcmp(action, "focus")) {
         payload["event"] = session.id;
         payload["started"] = session.started;
@@ -138,6 +138,9 @@ void run(void *) {
           const JsonObjectConst display = reply["display"];
           information.serverNow = display["now"] | uint32_t(0);
           information.meetingAt = display["meetingAt"] | uint32_t(0);
+          const char *meetingCode = display["meetingCode"] | "";
+          if (strlen(meetingCode) == 24 && strspn(meetingCode, "0123456789abcdef") == 24)
+            strlcpy(information.meetingCode, meetingCode, sizeof(information.meetingCode));
           information.meetingAlerts = display["meetingAlerts"] | true;
           information.badgeAlerts = display["badgeAlerts"] | true;
           information.showOther = display["showOther"] | true;

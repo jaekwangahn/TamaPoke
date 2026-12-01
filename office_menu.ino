@@ -1,3 +1,7 @@
+#include <qrcode.h>
+
+static void storeMeetingQr(esp_qrcode_handle_t qr);
+
 static constexpr HomeDestination OFFICE_DESTINATIONS[] = {
   {321, 207, 0x058F, S_OFFICE_ATTEND},
   {409, 207, 0x245B, S_OFFICE_MEET},
@@ -81,6 +85,47 @@ static const char *officePanelLabel(int panel) {
   }
 }
 
+static int meetingQrSize = 0;
+static bool meetingQrOpen = false;
+static bool meetingQrModules[41][41];
+
+static void storeMeetingQr(esp_qrcode_handle_t qr) {
+  const int size = esp_qrcode_get_size(qr);
+  if (size > 41 || size < 21) return;
+  meetingQrSize = size;
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x)
+      meetingQrModules[y][x] = esp_qrcode_get_module(qr, x, y);
+}
+
+static void openMeetingQr(const char *code) {
+  char link[80];
+  snprintf(link, sizeof(link), "https://office.ajkwin.net/#tama-meeting=%s", code);
+  esp_qrcode_config_t config = {storeMeetingQr, 6, ESP_QRCODE_ECC_MED};
+  meetingQrSize = 0;
+  meetingQrOpen = true;
+  esp_qrcode_generate(&config, link);
+}
+
+static void renderMeetingQr() {
+  gfx->fillScreen(0x0884);
+  officeText("Meeting QR", CX, 58, 3, UI_WHITE);
+  if (meetingQrSize) {
+    constexpr int module = 5, quietZone = 4;
+    const int width = (meetingQrSize + 2 * quietZone) * module;
+    const int left = CX - width / 2, top = 221 - width / 2;
+    const int offset = quietZone * module;
+    gfx->fillRect(left, top, width, width, UI_WHITE);
+    for (int y = 0; y < meetingQrSize; ++y)
+      for (int x = 0; x < meetingQrSize; ++x)
+        if (meetingQrModules[y][x])
+          gfx->fillRect(left + offset + x * module, top + offset + y * module, module, module, 0);
+    officeText("Scan with phone camera", CX, 354, 2, UI_WHITE);
+  } else officeText("QR unavailable", CX, 215, 3, UI_WHITE);
+  gfx->fillRoundRect(CX - 63, 390, 126, 38, 16, 0x2337);
+  officeText(T(S_BACK), CX, 400, 2, UI_WHITE);
+}
+
 static int activeOfficePanel = -1;
 static uint8_t environmentMetric = 0;
 static bool bambuDetails = false;
@@ -137,6 +182,7 @@ bool openOfficeMenuTile(int16_t x, int16_t y) {
 }
 
 void officeMenuBack() {
+  meetingQrOpen = false;
   officeMenuOpen = false;
   officePage = -1;
 }
@@ -230,6 +276,7 @@ static void renderOfficeMonitor(OfficeView state, int panel) {
       tm kst{};
       gmtime_r(&start, &kst);
       strftime(detail, sizeof(detail), "%m/%d %H:%M KST", &kst);
+      if (!stale && info.meetingCode[0]) strcpy(footer, "Tap ring for QR");
       if (!stale && info.meetingAlerts && !info.alertsMuted(age) && minutes <= 10) color = minutes <= 5 ? 0xFB0D : 0xFE29;
     } else if (!stale) strcpy(detail, "No upcoming meeting");
   } else if (panel == 3) {
@@ -265,6 +312,11 @@ static void renderOfficeMonitor(OfficeView state, int panel) {
 }
 
 void renderOfficeMenu() {
+  if (meetingQrOpen) {
+    renderMeetingQr();
+    gfx->flush();
+    return;
+  }
   if (activeOfficePanel >= 0) {
     renderOfficeMonitor(officeView(), activeOfficePanel);
     gfx->flush();
@@ -310,11 +362,23 @@ void renderOfficeMenu() {
 }
 
 void officeMenuTap(int16_t x, int16_t y) {
+  if (meetingQrOpen) {
+    if (abs(x - CX) <= 65 && y >= 390 && y <= 430) meetingQrOpen = false;
+    return;
+  }
   if (activeOfficePanel >= 0) {
     if (abs(x - CX) <= 65 && y >= 390 && y <= 430) officeMenuBack();
     else if (abs(x - CX) <= 120 && y >= 105 && y <= 344) {
       if (activeOfficePanel == 0 && officeView().information.codexRemaining[1] >= 0) codexGaugeWindow ^= 1;
       if (activeOfficePanel == 1) bambuDetails = !bambuDetails;
+      if (activeOfficePanel == 2) {
+        const auto state = officeView();
+        const auto &info = state.information;
+        const uint32_t age = (millis() - info.fetched) / 1000;
+        if (state.online && info.fetched && age < 60 &&
+            info.meetingAt > uint64_t(info.serverNow) + age && info.meetingCode[0])
+          openMeetingQr(info.meetingCode);
+      }
       if (activeOfficePanel == 3) environmentMetric = (environmentMetric + 1) % 3;
     }
     return;
