@@ -115,6 +115,7 @@ void drawItemIcon(int item, int x, int y) {
       if (item == ITEM_EGG_RARE) gfx->fillCircle(x + 24, y + 26, 5, 0x4C98);
       if (item == ITEM_EGG_LEGEND) gfx->fillCircle(x + 24, y + 26, 5, UI_BAR_WARN);
       if (item == ITEM_EGG_WATER) gfx->fillCircle(x + 24, y + 26, 5, C565(0x60, 0xd8, 0xf8));
+      if (item == ITEM_EGG_STARWOOD) gfx->fillCircle(x + 24, y + 26, 5, 0xC2D8);
       if (item == ITEM_EGG_FOSSIL) gfx->fillCircle(x + 24, y + 26, 5, C565(0x9a, 0x68, 0x40));
     }
   }
@@ -124,8 +125,9 @@ void drawItemIcon(int item, int x, int y) {
 #define SHOP_Y0 86
 #define SHOP_W 177
 #define SHOP_H 58
-#define LEVEL_CARD_X (CX - SHOP_W / 2)
-#define LEVEL_CARD_Y (SHOP_Y0 + 5 * SHOP_H)
+#define EXTRA_CARD_W 145
+#define EXTRA_CARD_Y (SHOP_Y0 + 5 * SHOP_H)
+#define EXTRA_CARD_X (CX - EXTRA_CARD_W)
 
 static int8_t shopAsk = -1;      // confirmando la compra de esto (objeto o complemento); -1 = nada
 static bool shopAskAcc = false;
@@ -227,9 +229,9 @@ void shopTap(int16_t x, int16_t y) {
   }
   if (y < 72) { closeShop(); return; }  // cabecera = salir
   int item;
-  if (shopPage < 2 && x >= LEVEL_CARD_X && x < LEVEL_CARD_X + SHOP_W &&
-      y >= LEVEL_CARD_Y && y < LEVEL_CARD_Y + SHOP_H) {
-    item = SHOP_BASE_ITEMS;
+  if (shopPage < 2 && x >= EXTRA_CARD_X && x < EXTRA_CARD_X + 2 * EXTRA_CARD_W &&
+      y >= EXTRA_CARD_Y && y < EXTRA_CARD_Y + SHOP_H) {
+    item = SHOP_BASE_ITEMS + (x - EXTRA_CARD_X) / EXTRA_CARD_W;
   } else {
     if (x < SHOP_X0 || y < SHOP_Y0) return;
     int c = (x - SHOP_X0) / SHOP_W, r = (y - SHOP_Y0) / SHOP_H;
@@ -303,15 +305,17 @@ void renderShop() {
   int nItems = shopPage < 2 ? SHOP_ITEMS : (shopPage == 2 ? FUN_ITEMS : 0);
   for (int k = 0; k < nItems; k++) {
     int i = shopPage == 2 ? FUN_ITEM0 + k : shopItem(k);
-    int x = i == ITEM_POTION_LEVEL ? LEVEL_CARD_X : SHOP_X0 + (k % 2) * SHOP_W;
-    int y = i == ITEM_POTION_LEVEL ? LEVEL_CARD_Y : SHOP_Y0 + (k / 2) * SHOP_H;
+    const bool extra = shopPage < 2 && k >= SHOP_BASE_ITEMS;
+    const int width = extra ? EXTRA_CARD_W : SHOP_W;
+    int x = extra ? EXTRA_CARD_X + (k - SHOP_BASE_ITEMS) * width : SHOP_X0 + (k % 2) * SHOP_W;
+    int y = extra ? EXTRA_CARD_Y : SHOP_Y0 + (k / 2) * SHOP_H;
     bool apagado = (shopPage == 0) ? pet.points < ITEM_PRICE[i] : pet.bag[i] == 0;
-    gfx->fillRoundRect(x + 2, y + 2, SHOP_W - 4, SHOP_H - 4, 10, apagado ? UI_TRACK : UI_WHITE);
-    gfx->drawRoundRect(x + 2, y + 2, SHOP_W - 4, SHOP_H - 4, 10, UI_INK);
+    gfx->fillRoundRect(x + 2, y + 2, width - 4, SHOP_H - 4, 10, apagado ? UI_TRACK : UI_WHITE);
+    gfx->drawRoundRect(x + 2, y + 2, width - 4, SHOP_H - 4, 10, UI_INK);
     drawItemIcon(i, x + 3, y + 9);
     gfx->setTextColor(UI_INK);
     const char *nm = T(ITEM_NAME[i]);
-    int ns = (textW(nm, 2) <= SHOP_W - 56) ? 2 : 1;  // los nombres ya caben todos a 2 (10 letras)
+    int ns = (textW(nm, 2) <= width - 56) ? 2 : 1;  // los nombres ya caben todos a 2 (10 letras)
     setSize(ns);
     setCur(x + 53, y + 12);
     printT(nm);
@@ -329,7 +333,7 @@ void renderShop() {
       printT(pr);
     }
     gfx->setTextColor(UI_INK);
-    setCur(x + SHOP_W - 8 - textW(own, 2), y + 37);
+    setCur(x + width - 8 - textW(own, 2), y + 37);
     printT(own);
   }
   // paginas: tienda / mochila / cosecha / complementos
@@ -364,7 +368,7 @@ static int vacRows(int8_t out[10]) {
   out[n++] = VAC_SHOP;
   return n;
 }
-static int vacStep(int n) { return n > 5 ? 46 : 54; }
+static int vacStep(int n) { return n >= 8 ? 36 : n > 5 ? 46 : 54; }
 static int vacY0(int n) { return n > 5 ? 116 : 150; }
 
 void drawVacant() {

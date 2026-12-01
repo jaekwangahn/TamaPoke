@@ -97,3 +97,31 @@ TEST(blit, filas_vacias_y_de_un_solo_color_o_todo_distinto) {
   forRuns(6, [&](int c) { return (int)alt[c]; }, [&](int c0, int len, int k) { CHECK_EQ(len, 1); CHECK_EQ(k, (int)alt[c0]); calls++; });
   CHECK_EQ(calls, 6);
 }
+
+TEST(blit, enlarged_corner_keeps_palette_and_transparency) {
+  const std::vector<uint8_t> sprite = {
+    0xFF, 7, 0xFF,
+    7,    7, 7,
+    0xFF, 7, 0xFF
+  };
+  constexpr int width = 9;
+  std::vector<int> output(width * width, -1);
+  drawIndexedRuns(3, 3, 3, true,
+                  [&](int x, int y) { return indexedKey(sprite[y * 3 + x], false); },
+                  [&](int x, int y, int w, int h, int k) {
+                    CHECK(x >= 0 && y >= 0 && x + w <= width && y + h <= width);
+                    for (int row = y; row < y + h; ++row)
+                      for (int col = x; col < x + w; ++col) output[row * width + col] = k;
+                  });
+  CHECK_EQ(output[0], -1);
+  CHECK_EQ(output[2 * width + 2], 7);
+  CHECK_EQ(output[4 * width + 4], 7);
+  CHECK_EQ(output.back(), -1);
+}
+
+TEST(blit, background_rgb565_blend_keeps_channels_separate) {
+  CHECK_EQ(blendRgb565(0xF800, 0x07FF, 0), 0xF800);
+  CHECK_EQ(blendRgb565(0xF800, 0x07FF, 32), 0x07FF);
+  CHECK_EQ(blendRgb565(0xF800, 0x07FF, 16), 0x7BEF);
+  CHECK_EQ(blendRgb565(0xFFFF, 0xFFFF, 13), 0xFFFF);
+}

@@ -2826,3 +2826,28 @@ TEST(pet, walk_battle_queue_preserves_steps_until_an_egg_is_claimed) {
   CHECK_EQ(walkRivalLevel(2, -8), 1);
   CHECK_EQ(walkRivalLevel(997, 8), 999);
 }
+
+TEST(pet, starwood_egg_purchase_persists_and_hatches_animated_companion) {
+  mockNvsReset();
+  mockSetMillis(0);
+  Pet p;
+  p.begin();
+  p.points = 25;
+  CHECK_EQ(shopItem(SHOP_BASE_ITEMS + 1), ITEM_EGG_STARWOOD);
+  CHECK(p.buy(ITEM_EGG_STARWOOD));
+  CHECK_EQ(p.points, 0);
+  CHECK(!p.buy(ITEM_EGG_STARWOOD));
+
+  Pet restored;
+  restored.begin();
+  CHECK_EQ(restored.bag[ITEM_EGG_STARWOOD], 1);
+  restored.vacant = true;
+  CHECK(restored.hatchEgg(EGG_STARWOOD));
+  CHECK(!restored.awaitingStarter());
+  restored.eggTap();
+  restored.eggTap();
+  restored.eggTap();
+  CHECK(isStarwoodCompanion(restored.speciesId));
+  CHECK(validCompanion(restored.speciesId));
+  CHECK_EQ(restored.bag[ITEM_EGG_STARWOOD], 0);
+}

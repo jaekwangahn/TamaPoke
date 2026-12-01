@@ -53,7 +53,7 @@ void Pet::newEgg(uint8_t kind, int16_t fixedDex) {
   prevSpeciesId = -1;
   walkEggGradeOverride = fixedDex ? kind + 1 : 0;
   eggTarget = fixedDex ? fixedDex : pickEggSpecies(kind);  // especie oculta segun rareza y pokedex
-  starterPick = !fixedDex && (registeredCount() == 0);  // primera partida: el jugador elige inicial
+  starterPick = !fixedDex && kind != EGG_STARWOOD && (registeredCount() == 0);  // primera partida: el jugador elige inicial
   // sorteo shiny: 1/48 base, mejor con despedida y con racha/vinculo altos;
   // un amuleto shiny de la mochila (se gasta aqui) lo divide por 4
   int shinyBase = (lastEnd == CER_FAREWELL ? 24 : 48) - careBonus();
@@ -318,6 +318,13 @@ uint8_t Pet::eggRarity() const {
 // elige la especie del huevo: tirada de rareza (mejorada por una despedida
 // completa, castigada por una escapada) y sesgo hacia lineas incompletas
 int16_t Pet::pickEggSpecies(uint8_t kind) {
+  if (kind == EGG_STARWOOD) {
+    int16_t available[STARWOOD_LAST - STARWOOD_FIRST + 1];
+    int count = 0;
+    for (int16_t id = STARWOOD_FIRST; id <= STARWOOD_LAST; ++id)
+      if (!inFarm(id)) available[count++] = id;
+    return count ? available[random(count)] : STARWOOD_FIRST + random(STARWOOD_LAST - STARWOOD_FIRST + 1);
+  }
   // primera partida: inicial clasico
   if (registeredCount() == 0) {
     return CLASSIC_DEX[random(NUM_CLASSIC_DEX)];
@@ -1357,6 +1364,7 @@ void Pet::save() {
   prefs.putInt("pts", points);
   prefs.putBytes("bag", bag, sizeof(uint16_t) * ITEM_POTION_LEVEL);
   prefs.putUShort("lvlPotion", bag[ITEM_POTION_LEVEL]);
+  prefs.putUShort("starwoodEgg", bag[ITEM_EGG_STARWOOD]);
   prefs.putUShort("rgdone", regionDone);
   prefs.putUShort("rgegg", regionEggs);
   prefs.putUInt("born", bornEpoch);
@@ -1438,6 +1446,7 @@ void Pet::load() {
   points = prefs.getInt("pts", START_POINTS);  // partida anterior a la tienda: START_POINTS
   prefs.getBytes("bag", bag, sizeof(uint16_t) * ITEM_POTION_LEVEL);
   bag[ITEM_POTION_LEVEL] = prefs.getUShort("lvlPotion", 0);
+  bag[ITEM_EGG_STARWOOD] = prefs.getUShort("starwoodEgg", 0);
   regionDone = prefs.getUShort("rgdone", 0);
   regionEggs = prefs.getUShort("rgegg", 0);
   bornEpoch = prefs.getUInt("born", 0);

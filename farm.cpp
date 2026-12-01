@@ -59,7 +59,7 @@ static void indexPut(const FarmEntry &e) {
     entries[i] = e;
     return;
   }
-  if (count >= PET_DEX_MAX + 1) return;
+  if (count >= STARWOOD_LAST) return;
   memmove(&entries[i + 1], &entries[i], (count - i) * sizeof(FarmEntry));
   entries[i] = e;
   count++;
@@ -80,7 +80,7 @@ bool farmLoad(Pet &p) {
   count = 0;
   memset(p.farmReg, 0, sizeof(p.farmReg));
   if (!sdReady) return false;
-  if (!entries) entries = (FarmEntry *)ps_malloc((PET_DEX_MAX + 1) * sizeof(FarmEntry));
+  if (!entries) entries = (FarmEntry *)ps_malloc((STARWOOD_LAST) * sizeof(FarmEntry));
   if (!entries) return false;
   SD_MMC.mkdir("/farm");
   File dir = SD_MMC.open("/farm");

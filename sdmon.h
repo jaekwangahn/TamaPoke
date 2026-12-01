@@ -64,7 +64,7 @@ enum : uint8_t { BG_DAY = 0, BG_TWILIGHT, BG_NIGHT };
 struct SdBg {
   uint16_t *px = nullptr;
   uint16_t w = 0, h = 0;
-  int8_t region = -1;  // region cargada (0-8), -1 = ninguna
+  int8_t region = -1;  // fondo cargado, -1 = ninguno
   uint8_t tint = BG_DAY;
   bool load(int r, uint8_t tint);  // true si queda listo para dibujar
 };

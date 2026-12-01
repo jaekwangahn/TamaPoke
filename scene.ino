@@ -912,6 +912,18 @@ void drawDeepgongCampus(bool night) {
 // fondo de la pantalla principal: el paisaje de la region del compañero (SD);
 // el huevo, o si falta la SD o el fichero, el escenario dibujado por bioma
 void drawBackground() {
+  static int missingPhoto = -1;
+  static uint32_t missingEpoch = 0;
+  const int photo = dailyBackground(pet.lastSeenEpoch);
+  if (sdReady && (photo != missingPhoto || sdEpoch != missingEpoch)) {
+    if (bg.load(photo, BG_DAY)) {
+      gfx->draw16bitRGBBitmap(0, 0, bg.px, bg.w, bg.h);
+      return;
+    }
+    missingPhoto = photo;
+    missingEpoch = sdEpoch;
+  }
+
   if (!pet.vacant && pet.speciesId == DEEPGONG_ID) {
     drawDeepgongCampus(gNight);
     return;
@@ -924,9 +936,18 @@ void drawBackground() {
       uint16_t *canvas = gfx->getFramebuffer();
       memcpy(canvas, bg.px, foreground * LCD_WIDTH * sizeof(*canvas));
       for (int y = foreground; y < LCD_HEIGHT; ++y) {
-        const int srcY = foreground + (y - foreground) * (bg.h - foreground - 1) /
-                                            (LCD_HEIGHT - foreground - 1);
-        memcpy(canvas + y * LCD_WIDTH, bg.px + srcY * bg.w, LCD_WIDTH * sizeof(*canvas));
+        constexpr int span = LCD_HEIGHT - foreground - 1;
+        const int position = (y - foreground) * (bg.h - foreground - 1);
+        const int srcY = foreground + position / span;
+        const unsigned weight = (position % span) * 32 / span;
+        const uint16_t *row = bg.px + srcY * bg.w;
+        uint16_t *dest = canvas + y * LCD_WIDTH;
+        if (weight == 0) {
+          memcpy(dest, row, LCD_WIDTH * sizeof(*dest));
+        } else {
+          for (int x = 0; x < LCD_WIDTH; ++x)
+            dest[x] = blendRgb565(row[x], row[x + bg.w], weight);
+        }
       }
     } else {
       gfx->draw16bitRGBBitmap(0, 0, bg.px, bg.w, bg.h);

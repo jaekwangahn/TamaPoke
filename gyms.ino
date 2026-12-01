@@ -686,8 +686,9 @@ static constexpr int GYM_ALLY_X = 128, GYM_ALLY_GROUND = 296;
 static constexpr int GYM_RIVAL_X = 326, GYM_RIVAL_GROUND = 202;
 
 static void drawGymFighter(const GymFighter &fighter, int cx, int ground, bool hit) {
-  gfx->fillEllipse(cx, ground, 67, 13, 0x210C);
-  gfx->drawEllipse(cx, ground, 66, 12, hit ? UI_WHITE : 0x4AB4);
+  gfx->fillEllipse(cx, ground, 54, 10, 0x2948);
+  gfx->fillEllipse(cx, ground, 39, 6, 0x1906);
+  if (hit) gfx->drawEllipse(cx, ground, 55, 11, 0xE5AC);
   if (fighter.dex == DEEPGONG_ID) {
     drawDeepgongPet(cx, ground - 2, 4, false, pet.deepgongStudyLevels + 1);
   } else if (const uint8_t *thumb = thumbs.get(fighter.dex)) {
@@ -708,14 +709,12 @@ static void drawGymFighter(const GymFighter &fighter, int cx, int ground, bool h
     const int visibleWidth = right - left + 1, visibleHeight = bottom - top + 1;
     const int scale = max(1, min(112 / visibleWidth, 96 / visibleHeight));
     const int ox = cx - visibleWidth * scale / 2, oy = ground - visibleHeight * scale - 3;
-    for (int y = top; y <= bottom; ++y) {
-      const auto *row = pixels + y * width + left;
-      forRuns(visibleWidth, [&](int x) { return indexedKey(row[x], false); },
-              [&](int x, int count, int color) {
-                const uint16_t rgb = palette[2 * color] | (palette[2 * color + 1] << 8);
-                gfx->fillRect(ox + x * scale, oy + (y - top) * scale, count * scale, scale, rgb);
-              });
-    }
+    drawIndexedRuns(visibleWidth, visibleHeight, scale, true,
+                    [&](int x, int y) { return indexedKey(pixels[(y + top) * width + x + left], false); },
+                    [&](int x, int y, int w, int h, int color) {
+                      const uint16_t rgb = palette[2 * color] | (palette[2 * color + 1] << 8);
+                      gfx->fillRect(ox + x, oy + y, w, h, rgb);
+                    });
   }
 }
 
@@ -743,15 +742,20 @@ static void gymImpact(GymMove move, bool fromAlly, int elapsed, int damage, bool
   const int tx = fromAlly ? GYM_RIVAL_X : GYM_ALLY_X;
   const int ty = (fromAlly ? GYM_RIVAL_GROUND : GYM_ALLY_GROUND) - 57;
   const uint16_t color = gymSkillColor(move, type);
-  if (shield) {
+  if (shield || move == GymMove::Guard) {
+    const int guardX = move == GymMove::Guard ? sx : tx;
+    const int guardY = move == GymMove::Guard ? sy : ty;
     for (int ring = 0; ring < 3; ++ring)
-      gfx->drawCircle(tx, ty, 35 + (elapsed / 8 + ring * 7) % 19, 0x4F9A);
+      gfx->drawCircle(guardX, guardY, 24 + elapsed / 12 + ring * 5, 0x4F9A);
   }
   if (!damage) return;
   if (elapsed < 165 && move == GymMove::Pulse) {
     const int x = sx + (tx - sx) * elapsed / 165;
     const int y = sy + (ty - sy) * elapsed / 165;
-    gfx->drawLine(sx, sy, x, y, color);
+    const int trailX = x - (tx - sx) / 4;
+    const int trailY = y - (ty - sy) / 4;
+    gfx->drawLine(elapsed < 42 ? sx : trailX, elapsed < 42 ? sy : trailY, x, y, color);
+    gfx->drawCircle(x, y, 12, color);
     gfx->fillCircle(x, y, 9, color);
     gfx->fillCircle(x, y, 4, UI_WHITE);
     return;
@@ -769,6 +773,7 @@ static void gymImpact(GymMove move, bool fromAlly, int elapsed, int damage, bool
     const float angle = i * 0.785398f;
     const int dx = int(cosf(angle) * radius), dy = int(sinf(angle) * radius);
     gfx->drawLine(tx + dx / 2, ty + dy / 2, tx + dx, ty + dy, color);
+    gfx->fillCircle(tx + dx, ty + dy, i % 2 ? 1 : 2, i % 2 ? color : UI_WHITE);
   }
   char label[12];
   snprintf(label, sizeof(label), "-%d", damage);
@@ -784,6 +789,39 @@ static void finishCombatAnimation() {
   else if (!allies[combatAlly].hp && ++combatAlly == combatSize) finishGym(false);
 }
 
+static void drawGymArena() {
+  gfx->fillScreen(0x1127);
+  for (int y = 0; y < 320; y += 4)
+    gfx->fillRect(0, y, LCD_WIDTH, 4, lerp565(0x1127, 0x42EA, y, 320));
+
+  // Receding ridge, low outer wall, and a segmented basalt ring.
+  for (int x = 0; x < LCD_WIDTH; x += 41) {
+    const int crest = 97 + (x * 17) % 46;
+    gfx->fillTriangle(x - 25, 179, x + 16, crest, x + 70, 179, 0x2188);
+  }
+  gfx->fillRect(0, 167, LCD_WIDTH, 153, 0x39C9);
+  gfx->drawFastHLine(0, 167, LCD_WIDTH, 0x63CF);
+  for (int x = 8; x < LCD_WIDTH; x += 44)
+    gfx->drawLine(x, 168, x + 9, 185, 0x2907);
+  gfx->fillEllipse(CX, 244, 203, 78, 0x2187);
+  gfx->fillEllipse(CX, 237, 196, 73, 0x4AAC);
+  gfx->drawEllipse(CX, 237, 195, 72, 0xA54E);
+  gfx->drawEllipse(CX, 237, 185, 65, 0x6BCF);
+  for (int y = 198; y <= 282; y += 14) {
+    const int half = 170 - abs(y - 240);
+    gfx->drawFastHLine(CX - half, y, half * 2, 0x424A);
+    for (int x = CX - 108 + (y % 4) * 9; x < CX + 132; x += 52)
+      gfx->drawLine(x, y, x - 6, y + 13, 0x424A);
+  }
+  gfx->drawEllipse(CX, 238, 33, 11, 0x8C6E);
+  gfx->drawLine(CX - 19, 238, CX + 19, 238, 0x8C6E);
+  gfx->drawLine(CX, 231, CX, 245, 0x8C6E);
+  for (int i = 0; i < 18; ++i) {
+    const int x = (i * 97 + 41) % LCD_WIDTH, y = 76 + (i * 53) % 80;
+    gfx->fillCircle(x, y, 1, i % 4 ? 0x63CF : 0xDE32);
+  }
+}
+
 static void renderGymCombat() {
   const int elapsed = combatAnimating ? millis() - combatLastTurn : 0;
   if (combatAnimating && elapsed >= COMBAT_TURN_MS) {
@@ -797,14 +835,7 @@ static void renderGymCombat() {
   const bool impact = combatAnimating && phase >= 165 && phase < 245 && damage;
   const int advance = combatAnimating && move != GymMove::Guard && damage && phase < 165
                         ? (phase < 82 ? phase : 165 - phase) / 4 : 0;
-  gfx->fillScreen(0x1088);
-  for (int y = 0; y < 320; y += 8)
-    gfx->fillRect(0, y, 466, 8, lerp565(0x1088, 0x2170, y, 320));
-  for (int i = 0; i < 23; ++i) {
-    const int x = (i * 97 + 41) % 466, y = 76 + (i * 53) % 219;
-    gfx->fillCircle(x, y, 1 + (i % 3 == 0), i % 4 ? 0x3991 : 0x8C7C);
-  }
-  gfx->drawFastHLine(84, 307, 298, 0x4AB4);
+  drawGymArena();
   char title[48];
   snprintf(title, sizeof(title), "%s  %u:%u", T(walkMatch ? S_WALK_BATTLE : S_GYM_BATTLE), unsigned(combatSize), unsigned(combatSize));
   gfx->setTextColor(UI_WHITE);

@@ -36,8 +36,8 @@
 // coincide con DEX_COUNT.
 #define PET_DEX_MAX 1025
 #define PET_DEX_BYTES ((PET_DEX_MAX + 7) / 8)
-static_assert(DEEPGONG_ID <= PET_DEX_BYTES * 8, "Farm flags must fit existing saves");
-inline bool validCompanion(int16_t id) { return (id >= 1 && id <= PET_DEX_MAX) || id == DEEPGONG_ID; }
+static_assert(STARWOOD_LAST <= PET_DEX_BYTES * 8, "Farm flags must fit existing saves");
+inline bool validCompanion(int16_t id) { return (id >= 1 && id <= PET_DEX_MAX) || id == DEEPGONG_ID || isStarwoodCompanion(id); }
 
 // milisegundos que faltan hasta `deadline` (0 si ya paso, o si deadline==0:
 // "temporizador inactivo"). Todos los temporizadores del juego (dialogos,
@@ -69,15 +69,15 @@ enum : uint8_t {
   ITEM_PEARL,       // le alegra del todo
   ITEM_MEGA_SHARD,  // SHARDS_PER_STONE hacen una piedra megaevolucion (solas)
   ITEM_EGG_WATER, ITEM_EGG_FOSSIL,
-  ITEM_POTION_LEVEL,
+  ITEM_POTION_LEVEL, ITEM_EGG_STARWOOD,
   ITEM_COUNT
 };
 #define SHOP_BASE_ITEMS (ITEM_MEGA_STONE + 1)
-#define SHOP_ITEMS (SHOP_BASE_ITEMS + 1)
-static inline uint8_t shopItem(int slot) { return slot == SHOP_BASE_ITEMS ? ITEM_POTION_LEVEL : slot; }
+#define SHOP_ITEMS (SHOP_BASE_ITEMS + 2)
+static inline uint8_t shopItem(int slot) { return slot == SHOP_BASE_ITEMS ? ITEM_POTION_LEVEL : slot == SHOP_BASE_ITEMS + 1 ? ITEM_EGG_STARWOOD : slot; }
 #define FUN_ITEM0 ITEM_FRUIT_STA          // los del ocio: la pagina "cosecha" de la mochila
 #define FUN_ITEMS (ITEM_EGG_FOSSIL + 1 - FUN_ITEM0)
-static const uint16_t ITEM_PRICE[ITEM_COUNT] = { 2, 3, 5, 5, 50, 10, 30, 100, 100, 150, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20 };  // 0: no se vende
+static const uint16_t ITEM_PRICE[ITEM_COUNT] = { 2, 3, 5, 5, 50, 10, 30, 100, 100, 150, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 25 };  // 0: no se vende
 // premios escondidos en la hierba de la principal: uno al dia (poco), uno a la semana (de lunes
 // a domingo, algo mejor) y uno al mes (bueno). Sale el de mas valor que quede; no dan puntos
 enum : uint8_t { GRASS_NONE = 0, GRASS_DAY, GRASS_WEEK, GRASS_MONTH };
@@ -91,11 +91,12 @@ enum : uint8_t { MEGA_OK = 0, MEGA_NO_FORM, MEGA_ALREADY, MEGA_NO_STONE, MEGA_BU
 // tipos de huevo (ITEM_EGG_COMMON + tipo) y su probabilidad base (%) de salir
 // raro y legendario; el resto es comun. El cuidado y la despedida la mejoran.
 // Los del ocio: de agua (pesca: sale uno de tipo agua) y fosil (mina: un fosil).
-enum : uint8_t { EGG_COMMON = 0, EGG_RARE, EGG_LEGEND, EGG_WATER, EGG_FOSSIL, EGG_KINDS };
+enum : uint8_t { EGG_COMMON = 0, EGG_RARE, EGG_LEGEND, EGG_WATER, EGG_FOSSIL, EGG_STARWOOD, EGG_KINDS };
 #define EGG_BASIC 3  // los de la tienda (salen siempre en la pantalla de elegir huevo)
-static const uint8_t EGG_RARE_PCT[EGG_KINDS] = { 10, 20, 30, 15, 0 };
-static const uint8_t EGG_LEG_PCT[EGG_KINDS] = { 3, 6, 10, 2, 0 };
+static const uint8_t EGG_RARE_PCT[EGG_KINDS] = { 10, 20, 30, 15, 0, 0 };
+static const uint8_t EGG_LEG_PCT[EGG_KINDS] = { 3, 6, 10, 2, 0, 0 };
 static inline uint8_t eggItem(uint8_t kind) {
+  if (kind == EGG_STARWOOD) return ITEM_EGG_STARWOOD;
   return kind == EGG_WATER ? ITEM_EGG_WATER : kind == EGG_FOSSIL ? ITEM_EGG_FOSSIL : ITEM_EGG_COMMON + kind;
 }
 // ocio (fun.h): el huerto, la expedicion, frutas al dia y la suerte del ajedrez

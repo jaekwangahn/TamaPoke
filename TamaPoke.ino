@@ -37,6 +37,7 @@
 #include "i18n.h"
 #include "audio.h"
 #include "blit.h"
+#include "daily_bg.h"
 #include "power.h"
 #include "farm.h"
 #include "regions.h"
@@ -338,7 +339,7 @@ static const StrId ITEM_NAME[ITEM_COUNT] = {
   S_ITEM_CANDY, S_ITEM_MEDICINE, S_ITEM_POTION_STR, S_ITEM_POTION_SPD, S_ITEM_SHINY_CHARM,
   S_ITEM_EGG_COMMON, S_ITEM_EGG_RARE, S_ITEM_EGG_LEGEND, S_ITEM_POTION_EVO, S_ITEM_MEGA_STONE,
   S_ITEM_FRUIT_STA, S_ITEM_FRUIT_RES, S_ITEM_FRUIT_VIT, S_ITEM_FRUIT_GOLD, S_ITEM_FISH, S_ITEM_PEARL, S_ITEM_SHARD,
-  S_ITEM_EGG_WATER, S_ITEM_EGG_FOSSIL, S_ITEM_POTION_LEVEL,
+  S_ITEM_EGG_WATER, S_ITEM_EGG_FOSSIL, S_ITEM_POTION_LEVEL, S_ITEM_EGG_STARWOOD,
 };
 
 // ---------- compartido entre pestañas (las .ino se unen por orden alfabetico) ----------
@@ -507,7 +508,7 @@ void ensureMon() {
   beh.x = beh.targetX = 233;
   beh.mode = 0;
   beh.until = 0;
-  if (pet.speciesId >= 1 && pet.speciesId <= DEX_COUNT) {
+  if ((pet.speciesId >= 1 && pet.speciesId <= DEX_COUNT) || isStarwoodCompanion(pet.speciesId)) {
     if (monMegaFor) pmd.load(pet.speciesId, pet.shiny, true);  // megaevolucionado (mega.h)
     if (!pmd.loaded) pmd.load(pet.speciesId, pet.shiny);       // principal: PMD
     if (!pmd.loaded) mon.load(pet.speciesId, pet.shiny);  // respaldo: B/N

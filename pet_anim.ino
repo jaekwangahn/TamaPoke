@@ -171,18 +171,16 @@ static void drawPmdScaled(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_
   // con padding distinto (Hurt, Eat...) quedan todas a la misma altura de suelo
   int x0 = cx - a.w * s / 2, y0 = groundY - (a.base ? a.base : a.h) * s;
   bool top = false;
-  for (int r = 0; r < a.h; r++) {
-    const uint8_t *row = fr + r * a.w;
-    forRuns(a.w, [&](int c) { return indexedKey(row[c], sil); },
-            [&](int c0, int len, int k) {
-              if (!top) {  // primera fila con pixeles: la cima
-                top = true;
-                gPmdTopY = y0 + r * s;
-                gPmdTopX = x0 + c0 * s + len * s / 2;
-              }
-              gfx->fillRect(x0 + c0 * s, y0 + r * s, len * s, s, sil ? INK_K : m.pal[k]);
-            });
-  }
+  drawIndexedRuns(a.w, a.h, s, s >= 3 && !sil,
+                  [&](int x, int y) { return indexedKey(fr[y * a.w + x], sil); },
+                  [&](int x, int y, int width, int height, int color) {
+                    if (!top) {
+                      top = true;
+                      gPmdTopY = y0 + y;
+                      gPmdTopX = x0 + x + width / 2;
+                    }
+                    gfx->fillRect(x0 + x, y0 + y, width, height, sil ? INK_K : m.pal[color]);
+                  });
 }
 void drawPmdActM(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool loop, bool sil, uint8_t maxS) {
   drawPmdScaled(m, actId, cx, groundY, t, loop, sil, maxS, false);

@@ -1318,7 +1318,13 @@ static const char *const DEX_NAME_ZH[DEX_COUNT + 1] = {
 #include "companion_id.h"
 static inline const DexEntry &companionEntry(int16_t dex) {
   static constexpr DexEntry deepgong = {"DEEPGONG", 0, 0, R_NONE, 0xA514, 55, 48, 53, 50, 0};
+  static constexpr DexEntry starwood[] = {
+    {"Starbud", 0, 0, R_NONE, 0xD449, 49, 48, 48, 63, 2},
+    {"Moonpuff", 0, 0, R_NONE, 0x7C5D, 52, 45, 57, 48, 2},
+    {"Mossbell", 0, 0, R_NONE, 0x4549, 58, 54, 55, 39, 2},
+  };
   if (dex == DEEPGONG_ID) return deepgong;
+  if (isStarwoodCompanion(dex)) return starwood[dex - STARWOOD_FIRST];
   return DEX_TBL[dex >= 0 && dex <= DEX_COUNT ? dex : 0];
 }
 
@@ -1326,6 +1332,7 @@ static inline const DexEntry &companionEntry(int16_t dex) {
 // idioma no tiene nombre propio para ella).
 static inline const char *dexName(int16_t dex) {
   if (dex == DEEPGONG_ID) return T(S_DEEPGONG);
+  if (isStarwoodCompanion(dex)) return T(StrId(S_STARWOOD_STAR + dex - STARWOOD_FIRST));
   if (dex < 1 || dex > DEX_COUNT) return DEX_TBL[0].name;
   const char *n = (gLang == LANG_KO) ? DEX_NAME_KO[dex]
                   : (gLang == LANG_ZH) ? DEX_NAME_ZH[dex] : nullptr;

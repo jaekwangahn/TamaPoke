@@ -95,7 +95,13 @@ def main():
         '#include "companion_id.h"\n'
         'static inline const DexEntry &companionEntry(int16_t dex) {\n'
         '  static constexpr DexEntry deepgong = {"DEEPGONG", 0, 0, R_NONE, 0xA514, 55, 48, 53, 50, 0};\n'
+        '  static constexpr DexEntry starwood[] = {\n'
+        '    {"Starbud", 0, 0, R_NONE, 0xD449, 49, 48, 48, 63, 2},\n'
+        '    {"Moonpuff", 0, 0, R_NONE, 0x7C5D, 52, 45, 57, 48, 2},\n'
+        '    {"Mossbell", 0, 0, R_NONE, 0x4549, 58, 54, 55, 39, 2},\n'
+        '  };\n'
         '  if (dex == DEEPGONG_ID) return deepgong;\n'
+        '  if (isStarwoodCompanion(dex)) return starwood[dex - STARWOOD_FIRST];\n'
         '  return DEX_TBL[dex >= 0 && dex <= DEX_COUNT ? dex : 0];\n'
         '}\n\n')
     out.append(
@@ -103,6 +109,7 @@ def main():
         "// idioma no tiene nombre propio para ella).\n"
         "static inline const char *dexName(int16_t dex) {\n"
         "  if (dex == DEEPGONG_ID) return T(S_DEEPGONG);\n"
+        "  if (isStarwoodCompanion(dex)) return T(StrId(S_STARWOOD_STAR + dex - STARWOOD_FIRST));\n"
         "  if (dex < 1 || dex > DEX_COUNT) return DEX_TBL[0].name;\n"
         "  const char *n = (gLang == LANG_KO) ? DEX_NAME_KO[dex]\n"
         "                  : (gLang == LANG_ZH) ? DEX_NAME_ZH[dex] : nullptr;\n"

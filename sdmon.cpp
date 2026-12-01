@@ -1,4 +1,5 @@
 #include "sdmon.h"
+#include "daily_bg.h"
 #include "pin_config.h"
 #include <FS.h>
 #include <SD_MMC.h>
@@ -316,7 +317,10 @@ bool SdBg::load(int r, uint8_t luz) {
   region = -1;
   if (!sdReady || r < 0) return false;
   char path[24];
-  snprintf(path, sizeof(path), "/mons/bg%d.bin", r + 1);
+  if (r >= DAILY_BG_BASE)
+    snprintf(path, sizeof(path), "/mons/daily%02d.bin", r - DAILY_BG_BASE + 1);
+  else
+    snprintf(path, sizeof(path), "/mons/bg%d.bin", r + 1);
   File f = SD_MMC.open(path, FILE_READ);
   if (!f) return false;
   uint8_t head[8];
@@ -327,7 +331,8 @@ bool SdBg::load(int r, uint8_t luz) {
   }
   uint32_t n = (uint32_t)fw * fh;
   // la medida tiene que ser la del fichero y caber en la escena (466 de ancho)
-  if (fw == 0 || fh == 0 || fw > 466 || fh > 466 || f.size() != 8 + n * 2) {
+  if (fw == 0 || fh == 0 || fw > 466 || fh > 466 ||
+      (r >= DAILY_BG_BASE && (fw != 466 || fh != 466)) || f.size() != 8 + n * 2) {
     f.close();
     return false;
   }

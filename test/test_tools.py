@@ -217,7 +217,7 @@ class TestSketchSanity(unittest.TestCase):
         # The remaining literals still use the classic single-byte font.
         with open(os.path.join(TOOLS, 'ko_font_chars.txt'), encoding='utf-8') as fh:
             covered = set(fh.read().strip())
-        unicode_sources = {'screens.ino', 'pet_anim.ino'}
+        unicode_sources = {'screens.ino', 'pet_anim.ino', 'gyms.ino'}
         for nombre, texto in self.ino.items():
             for lineno, line in enumerate(without_cpp_comments(texto).splitlines(), 1):
                 for literal in re.findall(r'"(?:[^"\\]|\\.)*"', line):

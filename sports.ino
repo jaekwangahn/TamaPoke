@@ -206,6 +206,12 @@ static void drawTrack() {
   gfx->fillRect(0, 135, 466, 15, GRASS);
   drawLanes(C565(0xc8, 0x56, 0x40), UI_WHITE);
   gfx->fillRect(0, LANE_Y0 + 3 * LANE_H + 2, 466, 466 - (LANE_Y0 + 3 * LANE_H + 2), GRASS);
+  for (int lane = 0; lane < 3; ++lane) {
+    const int y = laneTop(lane);
+    gfx->drawFastHLine(0, y + 4, LCD_WIDTH, C565(0xe6, 0x91, 0x70));
+    for (int x = TRACK_X0 + 18; x < TRACK_X1 - 12; x += 28)
+      gfx->drawFastHLine(x, y + LANE_H - 7, 8, C565(0xec, 0xac, 0x8c));
+  }
   if (chEv != EV_HURDLES) return;
   for (int lane = 0; lane < 3; lane++)
     for (int i = 0; i < HU_N; i++) {
