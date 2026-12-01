@@ -228,6 +228,32 @@ void handleSerial() {
   } else if (line == "SYNC") {  // sincroniza el ajedrez ya
     syncRequested = true;
     Serial.println("DONE");
+  } else if (line.startsWith("WIFISAVE ")) {
+    // Provision a Wi-Fi slot over the local USB maintenance console.
+    const int slot = line.length() > 9 ? line[9] - '1' : -1;
+    const int separator = line.indexOf('\t', 11);
+    bool saved = false;
+    if (slot >= 0 && slot < 3 && line[10] == ' ' && separator > 11) {
+      const String ssid = line.substring(11, separator);
+      const String pass = line.substring(separator + 1);
+      Preferences wifi;
+      if (ssid.length() <= 32 && pass.length() <= 64 && wifi.begin("wifi", false)) {
+        const char *const names[] = {"ssid", "ssid2", "ssid3"};
+        const char *const passwords[] = {"pass", "pass2", "pass3"};
+        wifi.putString(passwords[slot], pass);
+        wifi.putString(names[slot], ssid);
+        saved = wifi.getString(names[slot], "") == ssid &&
+                wifi.getString(passwords[slot], "") == pass;
+        wifi.end();
+      }
+    }
+    Serial.println(saved ? "WIFISAVE OK" : "WIFISAVE FAILED");
+    Serial.println("DONE");
+  } else if (line == "WIFIRESTART") {
+    pet.flushSave();
+    Serial.println("DONE");
+    Serial.flush();
+    ESP.restart();
   } else if (line == "WIFI") {
     Serial.printf("wifi=%d sday=%u hoy=%u puntos=%ld\n", wifiHasCreds(), chessSyncDay(),
                   rtcEpoch() / 86400, (long)pet.points);

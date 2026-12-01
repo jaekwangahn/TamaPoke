@@ -135,7 +135,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Study", "Deepgong", "End study", "Study complete", "Choose a duration", "Could not save", "End study?",
     "Vol", "Level Potion",
     "Sports", "Battle", "Choose a move", "Dealt", "Taken", "Quick Attack", "Tackle", "Swift", "Protect",
-    "Walk Battle", "Encounter Egg", "You won!", "You lost", "Walk Medal +1",
+    "Walk Battle", "Encounter Egg", "You won!", "You lost", "Walk Medal +1", "Clock",
+    "Office", "Attendance", "Meetings", "Work", "Unread", "Slack", "Codex", "Link device", "Check in", "Device API unavailable", "Wi-Fi offline", "Checked in", "Link code",
   },
   // ---------------- ZH ----------------
   // Chino simplificado. Los especificadores van en el orden de la fila
@@ -307,7 +308,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "计时", "迪普", "结束计时", "时间到", "选择时长", "保存失败", "结束计时?",
     "音量", "升级药水",
     "运动", "对战", "选择行动", "攻击", "HP -", "快攻", "重击", "能量波", "防守",
-    "步行对战", "对战蛋", "胜利！", "输了", "奖牌 +1",
+    "步行对战", "对战蛋", "胜利！", "输了", "奖牌 +1", "时钟",
+    "Office", "Attendance", "Meetings", "Work", "Unread", "Slack", "Codex", "Link device", "Check in", "Device API unavailable", "Wi-Fi offline", "Checked in", "Link code",
   },
   // ---------------- KO ----------------
   // Korean UTF-8; keep printf arguments in the same order as English.
@@ -438,7 +440,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "공부하기", "딥공이", "공부 종료", "공부 완료", "시간 선택", "저장 실패", "공부 종료?",
     "소리", "레벨 물약",
     "스포츠", "대결", "행동 선택", "공격", "피해", "전광석화", "몸통박치기", "스피드스타", "방어",
-    "걸음 전투", "전투 보상 알", "승리!", "패배", "걸음 메달 +1",
+    "걸음 전투", "전투 보상 알", "승리!", "패배", "걸음 메달 +1", "시계",
+    "오피스", "근태", "회의·초대", "업무·승인", "미확인 대화", "Slack 상태", "Codex 한도", "기기 연결", "출근 기록", "기기 연동 미지원", "Wi-Fi 연결 필요", "출근 완료", "연결 코드",
   },
 };
 

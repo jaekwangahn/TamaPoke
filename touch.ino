@@ -185,6 +185,9 @@ void handleTouch() {
 void openClock();  // prototipo
 
 void onSwipeV(int dir) {
+  if (officeMenuOpen) { officeMenuBack(); return; }
+  if (manualClockOpen) { manualClockOpen = false; homeMenuOpen = true; wakeUI(); return; }
+  if (homeMenuOpen) { homeMenuOpen = false; return; }
   if (pet.awaitingStarter()) return;  // bloqueado durante la eleccion de inicial
   if (galleryOpen) {
     gallerySwipeV(dir);
@@ -206,6 +209,9 @@ void onSwipeV(int dir) {
 
 // deslizar: dir +1 = hacia la derecha
 void onSwipe(int dir) {
+  if (officeMenuOpen) { officeMenuBack(); return; }
+  if (manualClockOpen) { manualClockOpen = false; homeMenuOpen = true; wakeUI(); return; }
+  if (homeMenuOpen) { homeMenuOpen = false; return; }
   if (pet.awaitingStarter()) return;  // bloqueado durante la eleccion de inicial
   if (kbOpen || clockOpen) return;
   if (shopOpen) {
@@ -288,6 +294,9 @@ void gallerySwipeV(int dir) {
 }
 
 void onTap(int16_t x, int16_t y) {
+  if (officeMenuOpen) { officeMenuTap(x, y); return; }
+  if (manualClockOpen) { manualClockOpen = false; homeMenuOpen = true; wakeUI(); return; }
+  if (homeMenuOpen) { homeMenuTap(x, y); return; }
   // Serial.printf("TOUCH %d %d\n", x, y);  // diagnostico (silenciado: satura el log)
   if (pet.awaitingStarter()) {  // primera partida: elegir inicial
     for (int i = 0; i < 3; i++) {
@@ -344,6 +353,16 @@ void onTap(int16_t x, int16_t y) {
   if (cardOpen) {
     if (cardPage == 0 && y < 84) openKeyboard();  // tocar el nombre = renombrar
     else cardOpen = false;
+    return;
+  }
+  const int homeDx = x - CX, homeDy = y - HOME_BTN_Y;
+  if (!pet.vacant && !pet.isEgg() && homeDx * homeDx + homeDy * homeDy <= BTN_HIT * BTN_HIT) {
+    feedMenuUntil = actionUntil = confirmUntil = 0;
+    choiceKind = 0;
+    reportPending = false;
+    homeMenuOpen = true;
+    wakeUI();
+    sfxPlay(SFX_TAP);
     return;
   }
   if (choiceKind) {          // dialogo de decision: boton accion (arriba) / mantener (abajo)

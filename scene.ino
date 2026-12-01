@@ -240,53 +240,102 @@ static void drawWxIcon(uint8_t kind, bool night, int cx, int cy) {
   }
 }
 
+static void drawDialNumeral(int number, int x, int y, uint16_t gold) {
+  const auto &pixels = DIAL_NUMERALS[number - 1];
+  uint16_t *frame = gfx->getFramebuffer();
+  const auto coverage = [&](int row, int col) {
+    if (row < 0 || row >= DIAL_NUM_H || col < 0 || col >= DIAL_NUM_W) return 0;
+    const int index = row * DIAL_NUM_W + col;
+    const uint8_t packed = pixels[index / 2];
+    return index % 2 ? packed & 15 : packed >> 4;
+  };
+  for (int row = 0; row < DIAL_NUM_H; ++row) {
+    for (int col = 0; col < DIAL_NUM_W; ++col) {
+      const int mask = coverage(row, col);
+      if (!mask) continue;
+      const int inside = min(min(coverage(row - 2, col), coverage(row + 2, col)),
+                             min(coverage(row, col - 2), coverage(row, col + 2)));
+      const int opacity = mask - inside + (number % 3 == 0 ? inside / 2 : 0);
+      if (opacity) {
+        auto &pixel = frame[(y + row) * LCD_WIDTH + x + col];
+        pixel = lerp565(pixel, gold, opacity, 15);
+      }
+    }
+  }
+}
+
+static void dialCapsule(int x, int y, int tx, int ty, float dx, float dy, int r, uint16_t color) {
+  const int wx = int(roundf(-dy * r)), wy = int(roundf(dx * r));
+  gfx->fillTriangle(x - wx, y - wy, x + wx, y + wy, tx + wx, ty + wy, color);
+  gfx->fillTriangle(x - wx, y - wy, tx + wx, ty + wy, tx - wx, ty - wy, color);
+  gfx->fillCircle(x, y, r, color);
+  gfx->fillCircle(tx, ty, r, color);
+}
+
+static void drawDialHand(float turns, int length, int width, uint16_t rim) {
+  const float angle = turns * 6.2831853f;
+  const float dx = sinf(angle), dy = -cosf(angle);
+  const int x = CX + int(17 * dx), y = CY + int(17 * dy);
+  const int tx = CX + int(length * dx), ty = CY + int(length * dy);
+  gfx->drawLine(CX, CY, x, y, rim);
+  dialCapsule(x, y, tx, ty, dx, dy, width, rim);
+  dialCapsule(x, y, tx, ty, dx, dy, width - 2, RGB565_BLACK);
+}
+
 void renderStandby() {
-  uint32_t now = millis();
-  uint32_t e = shownClock(pet.lastSeenEpoch ? pet.lastSeenEpoch : rtcEpoch());
-  uint32_t min = e / 60;
-  int dx = (int)((min * 7) % 25) - 12, dy = (int)((min * 13) % 21) - 10;
+  const uint32_t rtc = rtcEpoch();
+  const uint32_t epoch = shownClock(rtc ? rtc : pet.lastSeenEpoch);
+  const uint16_t gold = C565(0xee, 0xe5, 0xd8);
+  const uint16_t subtle = C565(0x64, 0x57, 0x50);
+  const uint16_t red = C565(0xf1, 0x34, 0x49);
   gfx->fillScreen(RGB565_BLACK);
-  const uint16_t gris = C565(0xa8, 0xb4, 0xc8);
-  // fecha y dia de la semana
-  time_t tt = e;
-  struct tm tm;
-  gmtime_r(&tt, &tm);
-  char fecha[24], linea[48];
-  snprintf(fecha, sizeof(fecha), T(S_DATE_FMT), (unsigned)(tm.tm_mon + 1), (unsigned)tm.tm_mday);
-  snprintf(linea, sizeof(linea), "%s  %s", fecha, T((StrId)(S_WD_0 + tm.tm_wday)));
-  gfx->setTextColor(gris);
-  uint8_t ds = textW(linea, 5) <= 250 ? 5 : 4;  // en ingles a 5 no cabe en lo alto del circulo
-  setSize(ds);
-  setCur(centerX(linea, ds) + dx, 46 + dy);
-  printT(linea);
-  // la hora
-  char t[8];
-  snprintf(t, sizeof(t), "%02lu:%02lu", (unsigned long)((e / 3600) % 24), (unsigned long)((e / 60) % 60));
-  drawBigText(t, CX - bigTextW(t, 13) / 2 + dx, 100 + dy, 13, C565(0xdc, 0xe4, 0xf0));
-  // el tiempo: icono y temperatura (con las mismas cifras), centrados juntos
-  Weather w = weatherNow();
-  if (gWxForce >= 0) {  // consola WXSET
-    w.valid = true;
-    w.kind = (uint8_t)gWxForce;
+  gfx->drawCircle(CX, CY, 217, subtle);
+  gfx->drawCircle(CX, CY, 219, C565(0x3d, 0x31, 0x21));
+
+  for (int tick = 0; tick < 60; ++tick) {
+    const float angle = tick * 0.10471976f;
+    const float dx = sinf(angle), dy = -cosf(angle);
+    const int inner = tick % 5 == 0 ? 197 : 205;
+    const int x = CX + int(209 * dx), y = CY + int(209 * dy);
+    const uint16_t color = tick % 5 == 0 ? gold : subtle;
+    gfx->drawLine(x, y, CX + int(inner * dx), CY + int(inner * dy), color);
+    if (tick % 5 == 0) gfx->fillCircle(x, y, 2, color);
   }
-  if (w.valid) {
-    char tc[8];
-    snprintf(tc, sizeof(tc), "%do", tempF ? w.tempF : w.tempC);
-    const int b = 6;
-    int tw = bigTextW(tc, b);
-    int ancho = 66 + 20 + tw;
-    int x = CX - ancho / 2 + dx, y = 246 + dy;  // y = centro de la fila
-    uint8_t fase = gPhaseForce >= 0 ? (uint8_t)gPhaseForce  // consola PHASE
-                                    : dayPhase((int)((e / 60) % 1440), w.sunriseMin, w.sunsetMin);
-    bool noche = fase == PH_NIGHT;
-    drawWxIcon(w.kind, noche, x + 33, y);
-    drawBigText(tc, x + 66 + 20, y - 7 * b / 2, b, gris);
+  for (int hour = 1; hour <= 12; ++hour) {
+    const float angle = hour * 0.5235988f;
+    drawDialNumeral(hour, CX + int(sinf(angle) * 163) - DIAL_NUM_W / 2,
+                   CY - int(cosf(angle) * 163) - DIAL_NUM_H / 2, gold);
   }
-  if (pet.isEgg()) {
-    if (!pet.vacant) drawMap(SPR_EGG, SPRITE_H, CX - 32 + dx, 290 + dy, 2, false);
-  } else if (pmd.loaded) {
-    drawPmdAct(pet.sleeping && pmd.has(PMD_SLEEP) ? PMD_SLEEP : PMD_IDLE, CX + dx, 380 + dy, now, true, false, 3);
-  }
+
+  const char *brand = "TAMAPOKE";
+  gfx->setTextColor(gold);
+  setSize(2);
+  setCur(centerX(brand, 2), CY - 75);
+  printT(brand);
+  gfx->drawFastHLine(CX - 20, CY - 52, 41, subtle);
+  gfx->fillCircle(CX, CY - 52, 2, gold);
+
+  time_t time = epoch;
+  struct tm calendar{};
+  gmtime_r(&time, &calendar);
+  char date[4];
+  snprintf(date, sizeof(date), "%02u", unsigned(calendar.tm_mday));
+  gfx->fillRoundRect(CX - 26, CY + 79, 52, 30, 6, 0x18A4);
+  gfx->drawRoundRect(CX - 26, CY + 79, 52, 30, 6, red);
+  gfx->setTextColor(gold);
+  setSize(2);
+  setCur(centerX(date, 2), CY + 86);
+  printT(date);
+
+  const float minutes = calendar.tm_min + calendar.tm_sec / 60.0f;
+  drawDialHand((calendar.tm_hour % 12 + minutes / 60) / 12, 93, 8, gold);
+  drawDialHand(minutes / 60, 134, 6, UI_WHITE);
+  const float seconds = calendar.tm_sec * 0.10471976f;
+  const float sx = sinf(seconds), sy = -cosf(seconds);
+  gfx->drawLine(CX - int(23 * sx), CY - int(23 * sy),
+                CX + int(147 * sx), CY + int(147 * sy), red);
+  gfx->fillCircle(CX, CY, 6, gold);
+  gfx->fillCircle(CX, CY, 3, red);
   gfx->flush();
 }
 
@@ -295,7 +344,7 @@ void renderStandby() {
 
 // la pantalla principal esta libre (sin otras pantallas ni dialogos encima)
 bool mainScreenFree() {
-  return !galleryOpen && !farmOpen && !hubOpen && !chOpen && !gymsOpen && !funOpen && !shopOpen && !cardOpen && !kbOpen && !clockOpen && !wifiPortalActive() &&
+  return !manualClockOpen && !homeMenuOpen && !galleryOpen && !farmOpen && !hubOpen && !chOpen && !gymsOpen && !funOpen && !shopOpen && !cardOpen && !kbOpen && !clockOpen && !wifiPortalActive() &&
          !feedMenuUntil && !actionUntil && !confirmUntil && !choiceKind && !reportPending && !pet.awaitingStarter();
 }
 
@@ -539,11 +588,12 @@ void drawSeason(uint32_t now) {
   uint8_t s = todaySeason();
   bool precip = gWxView.valid && (gWxView.kind == WX_RAIN || gWxView.kind == WX_STORM || gWxView.kind == WX_SNOW);
   if (s == SEASON_WINTER) {  // nieve en el suelo: un manto con bultos bajo los pies
+    const int snowFloor = !pet.vacant && !pet.isEgg() ? LCD_HEIGHT : WX_BOTTOM;
     for (int x = -10; x < 476; x += 26) {
       int bump = 4 + (x * 7) % 5;
-      gfx->fillEllipse(x, WX_BOTTOM - 6, 22, bump + 4, UI_WHITE);
+      gfx->fillEllipse(x, snowFloor - 6, 22, bump + 4, UI_WHITE);
     }
-    gfx->fillRect(0, WX_BOTTOM - 6, 466, 6, UI_WHITE);
+    gfx->fillRect(0, snowFloor - 6, 466, 6, UI_WHITE);
     if (!precip)  // algun copo suelto
       for (int i = 0; i < 8; i++) {
         int y = (int)((i * 131 + now * (14 + i % 3 * 5) / 1000) % WX_BOTTOM);
@@ -868,8 +918,21 @@ void drawBackground() {
   }
   int r = pet.isEgg() ? -1 : regionOf(pet.speciesId);
   if (r >= 0 && bg.load(r, gNight ? BG_NIGHT : gPhase == PH_TWILIGHT ? BG_TWILIGHT : BG_DAY)) {
-    gfx->draw16bitRGBBitmap(0, 0, bg.px, bg.w, bg.h);
-    gfx->fillRect(0, bg.h, 466, 466 - bg.h, gNight ? UI_BG_NIGHT : UI_BG_DAY);
+    // Keep the skyline fixed and expand the foreground to fill the screen.
+    if (bg.w == LCD_WIDTH && bg.h > 144 && bg.h < LCD_HEIGHT && !pet.vacant && !pet.isEgg()) {
+      constexpr int foreground = 144;
+      uint16_t *canvas = gfx->getFramebuffer();
+      memcpy(canvas, bg.px, foreground * LCD_WIDTH * sizeof(*canvas));
+      for (int y = foreground; y < LCD_HEIGHT; ++y) {
+        const int srcY = foreground + (y - foreground) * (bg.h - foreground - 1) /
+                                            (LCD_HEIGHT - foreground - 1);
+        memcpy(canvas + y * LCD_WIDTH, bg.px + srcY * bg.w, LCD_WIDTH * sizeof(*canvas));
+      }
+    } else {
+      gfx->draw16bitRGBBitmap(0, 0, bg.px, bg.w, bg.h);
+      if (bg.h < LCD_HEIGHT)
+        gfx->fillRect(0, bg.h, LCD_WIDTH, LCD_HEIGHT - bg.h, gNight ? UI_BG_NIGHT : UI_BG_DAY);
+    }
     if (gNight) drawNightSky(millis());
     return;
   }

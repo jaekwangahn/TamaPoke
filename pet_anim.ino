@@ -574,54 +574,54 @@ void drawPoops() {
   }
 }
 
-void drawBars() {
-  drawBar(78, 318, T(S_BAR_FOOD), pet.fullness);
-  drawBar(244, 318, T(S_BAR_JOY), pet.joy);
-  drawBar(78, 346, T(S_BAR_ENE), pet.energy);
-  drawBar(244, 346, T(S_BAR_HYG), pet.hygiene);
-}
-
-// Separacion entre la etiqueta y su barra en la fila de necesidades. Estaba fija
-// en 48 px, justo lo que ocupan 4 letras latinas a escala 2, sin margen. Las
-// etiquetas japonesas son mas anchas (ごきげん son 4 kana, ~64 px) y se metian
-// dentro de la barra. Se deriva de la etiqueta mas larga, con el 48 de suelo
-// para que en los idiomas latinos no cambie nada.
-// Requiere el tamano de texto 2 ya puesto, porque textW() lo necesita.
-static int barLabelGap() {
-  const StrId ids[] = { S_BAR_FOOD, S_BAR_JOY, S_BAR_ENE, S_BAR_HYG };
-  int ancho = 0;
-  for (StrId id : ids) {
-    int w = textW(T(id), 2);
-    if (w > ancho) ancho = w;
+static void drawHomeGauge(bool right, int y0, uint8_t value, StrId label, uint16_t color) {
+  constexpr int radius = 220, length = 82;
+  const int amount = length * value / 100;
+  for (int layer = 0; layer < 3; ++layer) {
+    if (layer == 2 && amount == 0) break;
+    const int start = layer == 2 ? length - amount : 0;
+    const uint16_t fill = layer == 0 ? 0x10A8 : layer == 1 ? 0x4A93 : color;
+    for (int i = start; i <= length; ++i) {
+      const int y = y0 + i;
+      const int dy = y - CY;
+      const int dx = int(sqrtf(radius * radius - dy * dy));
+      gfx->fillCircle(CX + (right ? dx : -dx), y, layer == 0 ? 6 : 4, fill);
+    }
   }
-  // por debajo del umbral original se deja EXACTAMENTE 48, para no mover nada en
-  // los idiomas latinos; por encima se anade aire para que la etiqueta respire
-  return ancho + 8 < 48 ? 48 : ancho + 8;  // "FOOD" (48 px) quedaba pegada a su barra
+  setSize(2);
+  const char *text = T(label);
+  const int w = textW(text, 2);
+  const int x = right ? 426 - w : 39;
+  const int y = y0 + 34;
+  gfx->fillRoundRect(x - 5, y - 4, w + 10, 23, 6, 0x10A8);
+  gfx->setTextColor(UI_WHITE);
+  setCur(x, y);
+  printT(text);
 }
 
-void drawBar(int x, int y, const char *label, uint8_t val) {
-  gfx->setTextColor(inkColor());
-  setSize(2);
-  setCur(x, y);
-  printT(label);
-  int gap = barLabelGap();
-  // las dos columnas empiezan en 78 y 244: la barra de la primera tiene que
-  // acabar antes de la etiqueta de la segunda, y ambas se pintan igual de anchas
-  int bw = 232 - (78 + gap);
-  if (bw > 100) bw = 100;   // con etiquetas latinas sale 100, como estaba
-  int bx = x + gap, bh = 15;
-  uint16_t fill = (val >= 50) ? UI_BAR_OK : (val >= 25) ? UI_BAR_WARN : UI_BAR_BAD;
-  gfx->fillRoundRect(bx, y, bw, bh, 4, UI_TRACK);
-  int fw = (bw - 4) * val / 100;
-  if (fw > 0) gfx->fillRoundRect(bx + 2, y + 2, fw, bh - 4, 3, fill);
+void drawBars() {
+  drawHomeGauge(false, 125, pet.joy, S_BAR_JOY, 0xFBB5);
+  drawHomeGauge(false, 223, pet.fullness, S_BAR_FOOD, 0xFE6C);
+  drawHomeGauge(true, 125, pet.energy, S_BAR_ENE, 0x57CB);
+  drawHomeGauge(true, 223, pet.hygiene, S_BAR_HYG, 0x5DFF);
+}
+
+static void drawHomeButton() {
+  gfx->fillCircle(CX, HOME_BTN_Y, 29, 0x0BDF);
+  gfx->drawCircle(CX, HOME_BTN_Y, 29, 0x7DDF);
+  gfx->fillTriangle(CX - 17, HOME_BTN_Y - 1, CX, HOME_BTN_Y - 15,
+                    CX + 17, HOME_BTN_Y - 1, UI_WHITE);
+  gfx->fillRoundRect(CX - 12, HOME_BTN_Y - 2, 24, 16, 2, UI_WHITE);
+  gfx->fillRoundRect(CX - 3, HOME_BTN_Y + 5, 6, 9, 1, 0x0BDF);
 }
 
 void drawButtons() {
+  drawHomeButton();
   for (int i = 0; i < 4; i++) {
     bool off = (pet.sleeping && i != 2) || (pet.sick && i == 1);  // durmiendo solo LUZ; enfermo no juega
     int bx = buttons[i].cx - BTN_HALF, by = buttons[i].cy - BTN_HALF;
     if (!pet.sleeping) gfx->fillRoundRect(bx, by, 2 * BTN_HALF, 2 * BTN_HALF, 14, UI_WHITE);
-    gfx->drawRoundRect(bx, by, 2 * BTN_HALF, 2 * BTN_HALF, 14, inkColor());
+    gfx->drawRoundRect(bx, by, 2 * BTN_HALF, 2 * BTN_HALF, 14, pet.sleeping ? 0x7DDF : 0x35B5);
     if (!off) drawMap(buttons[i].icon, 16, buttons[i].cx - 16, buttons[i].cy - 16, 2, false);
   }
 }

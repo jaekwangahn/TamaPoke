@@ -3,6 +3,12 @@
 
 // Dibuja un frame y devuelve true si lo ha volcado al panel.
 bool render() {
+  if (manualClockOpen) { renderStandby(); return true; }
+  if (officeMenuOpen) { renderOfficeMenu(); return true; }
+  if (homeMenuOpen) {
+    renderHomeMenu();
+    return true;
+  }
   // enchufado y sin tocar: reloj de espera (antes que nada: no es una pantalla "quieta")
   if (!pet.awaitingStarter() && !wifiPortalActive() && !studyScreenOpen() && !gymsOpen && standbyClock(powerCtx(millis()))) {
     screenKeyValid = false;
@@ -133,8 +139,6 @@ bool render() {
     else drawPet();
     drawBath();
     drawPoops();
-    // panel inferior: base limpia para barras y botones sobre el paisaje
-    gfx->fillRect(0, 312, 466, 154, gNight ? UI_BG_NIGHT : UI_BG_DAY);
     drawBars();
     drawButtons();
     drawCelebration();

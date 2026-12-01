@@ -1,0 +1,212 @@
+#include "office_timer.h"
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <esp_random.h>
+#include "office_roots.h"
+#include "rtcbat.h"
+#include "walltime.h"
+
+namespace {
+constexpr uint32_t duration = 1500;
+constexpr char endpoint[] = "https://office.ajkwin.net/api/tamapoke/";
+struct Session {
+  uint32_t started;
+  uint32_t deadline;
+  char id[33];
+};
+
+QueueHandle_t commands;
+portMUX_TYPE viewLock = portMUX_INITIALIZER_UNLOCKED;
+OfficeView view{0, -1, false, false, false, false, false, {}};
+
+uint8_t badgeCount(JsonVariantConst value) {
+  if (!value.is<uint32_t>()) return 0;
+  return min(value.as<uint32_t>(), uint32_t(100));
+}
+
+String randomHex(size_t count) {
+  String result;
+  for (size_t i = 0; i < count; ++i) {
+    char byte[3];
+    snprintf(byte, sizeof(byte), "%02x", unsigned(esp_random() & 255));
+    result += byte;
+  }
+  return result;
+}
+
+uint32_t utcNow(uint32_t wall) {
+  if (!wall) return 0;
+  const time_t now = time(nullptr);
+  if (now >= 1700000000 && abs(int64_t(wallFromUtc(now)) - wall) < 10) return now;
+  return 0;
+}
+
+int request(const char *action, const String &secret, JsonDocument &payload, JsonDocument &reply) {
+  WiFiClientSecure transport;
+  transport.setCACert(OFFICE_ROOTS);
+  HTTPClient http;
+  http.setConnectTimeout(3500);
+  http.setTimeout(3500);
+  if (!http.begin(transport, String(endpoint) + action)) return -1;
+  http.addHeader("Authorization", "Bearer " + secret);
+  http.addHeader("Content-Type", "application/json");
+  String body;
+  serializeJson(payload, body);
+  const int status = http.POST(body);
+  const int length = http.getSize();
+  if (status == 200 && (length < 1 || length > 1024 ||
+                         deserializeJson(reply, http.getString()))) {
+    http.end();
+    return -1;
+  }
+  http.end();
+  return status;
+}
+
+void run(void *) {
+  Preferences prefs;
+  prefs.begin("office-timer", false);
+  String secret = prefs.getString("secret", "");
+  bool linked = prefs.getBool("linked", false);
+  Session session{};
+  if (prefs.getBytesLength("session") == sizeof(session))
+    prefs.getBytes("session", &session, sizeof(session));
+  bool pairing = false, checkin = false, checked = false;
+  OfficeBadges badges;
+  OfficeInformation information;
+  int code = -1;
+  uint32_t nextRequest = millis();
+  while (true) {
+    const uint32_t wall = rtcEpoch();
+    const uint32_t utc = utcNow(wall);
+    const bool online = WiFi.status() == WL_CONNECTED;
+    OfficeCommand command;
+    if (xQueueReceive(commands, &command, 0) == pdTRUE) {
+      switch (command) {
+        case OfficeCommand::Pair:
+          if (!linked && secret.length() != 64) {
+            const String fresh = randomHex(32);
+            if (prefs.putString("secret", fresh)) secret = fresh;
+          }
+          pairing = !linked && secret.length() == 64;
+          break;
+        case OfficeCommand::Checkin:
+          checkin = linked && online;
+          break;
+        case OfficeCommand::Start:
+          if (linked && utc && !session.started) {
+            Session next{utc, wall + duration, {}};
+            randomHex(16).toCharArray(next.id, sizeof(next.id));
+            if (prefs.putBytes("session", &next, sizeof(next)) == sizeof(next)) session = next;
+          }
+          break;
+        case OfficeCommand::Stop:
+          if (session.started && wall && wall < session.deadline && prefs.remove("session")) session = {};
+          break;
+      }
+      nextRequest = millis();
+    }
+    const bool completed = session.started && wall && wall >= session.deadline;
+    OfficeView current{session.started && wall && wall < session.deadline
+                          ? min(duration, session.deadline - wall) : 0,
+                       code, linked, checked, completed, online, bool(utc),
+                       online && linked ? badges : OfficeBadges{},
+                       online && linked ? information : OfficeInformation{}};
+    portENTER_CRITICAL(&viewLock);
+    view = current;
+    portEXIT_CRITICAL(&viewLock);
+    if (online && (pairing || linked) && int32_t(millis() - nextRequest) >= 0) {
+      JsonDocument payload, reply;
+      payload.to<JsonObject>();
+      const char *action = pairing ? "pair" : checkin ? "checkin" : completed ? "focus" : "status";
+      if (!strcmp(action, "focus")) {
+        payload["event"] = session.id;
+        payload["started"] = session.started;
+      }
+      const int status = request(action, secret, payload, reply);
+      if (!strcmp(action, "status")) {
+        information = {};
+        if (status == 200) {
+          const JsonObjectConst info = reply["information"];
+          const JsonObjectConst printer = info["bambu"];
+          auto &bambu = information.bambu;
+          strlcpy(bambu.state, printer["state"] | "", sizeof(bambu.state));
+          bambu.progress = printer["progress"] | -1;
+          bambu.minutes = printer["minutes"] | -1;
+          bambu.nozzle = printer["nozzle"] | -1;
+          bambu.bed = printer["bed"] | -1;
+          bambu.chamber = printer["chamber"] | -1;
+          bambu.layer = printer["layer"] | -1;
+          bambu.layers = printer["layers"] | -1;
+          strlcpy(information.slack, info["slackPresence"] | "", sizeof(information.slack));
+          strlcpy(information.officeStatus, info["officeStatus"] | "", sizeof(information.officeStatus));
+          for (int i = 0; i < 2; ++i) {
+            const JsonObjectConst window = info["codex"][i];
+            information.codexRemaining[i] = window["remaining"] | -1;
+            information.codexWindow[i] = window["minutes"] | 0;
+            information.codexReset[i] = window["resetAt"] | uint32_t(0);
+          }
+        }
+        const JsonObjectConst counts = reply["badges"].as<JsonObjectConst>();
+        badges = status == 200
+          ? OfficeBadges{badgeCount(counts["meetings"]), badgeCount(counts["approvals"]),
+                         badgeCount(counts["direct"]), badgeCount(counts["slack"])}
+          : OfficeBadges{};
+      }
+      if (status == 200 && pairing) {
+        code = reply["code"].is<const char *>() ? atoi(reply["code"].as<const char *>()) : -1;
+        if (reply["connected"] | false) {
+          if (prefs.putBool("linked", true)) {
+            linked = true;
+            pairing = false;
+            code = -1;
+          }
+        }
+      } else if (status == 200) {
+        checkin = false;
+        checked = reply["checkedIn"] | false;
+        if (completed && !strcmp(action, "focus") && prefs.remove("session")) session = {};
+      } else if (status == 401 && linked) {
+        prefs.putBool("linked", false);
+        prefs.remove("secret");
+        prefs.remove("session");
+        linked = checked = checkin = false;
+        badges = {};
+        secret = "";
+        session = {};
+      } else if (status == 400 && completed && !strcmp(action, "focus") &&
+                 utc && uint64_t(session.started) + 7 * 86400 < utc && prefs.remove("session")) {
+        session = {};
+      }
+      nextRequest = millis() + (pairing || completed || checkin ? 5000 : 20000);
+    }
+    vTaskDelay(pdMS_TO_TICKS(200));
+  }
+}
+}
+
+void officeBegin() {
+  if (commands) return;
+  commands = xQueueCreate(4, sizeof(OfficeCommand));
+  if (commands && xTaskCreate(run, "office_timer", 8192, nullptr, 1, nullptr) != pdPASS) {
+    vQueueDelete(commands);
+    commands = nullptr;
+  }
+}
+
+void officeCommand(OfficeCommand command) {
+  officeBegin();
+  if (commands) xQueueSend(commands, &command, 0);
+}
+
+OfficeView officeView() {
+  portENTER_CRITICAL(&viewLock);
+  const OfficeView snapshot = view;
+  portEXIT_CRITICAL(&viewLock);
+  return snapshot;
+}

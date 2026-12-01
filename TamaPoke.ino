@@ -27,6 +27,9 @@
 #include "sport.h"
 #include "gym.h"
 #include "gym_combat.h"
+#include "dial_numerals.h"
+#include "office_timer.h"
+#include "home_menu.h"
 #include "gyms.h"   // lideres, medallas y equipos (tools/gen_gyms.py)
 #include "fun.h"    // ocio: actividades segun el tipo
 #include "sdmon.h"
@@ -152,13 +155,18 @@ struct Btn {
   const char *const *icon;
 };
 Btn buttons[4] = {
-  { 140, 390, SPR_ICON_FOOD },   // comer
-  { 202, 404, SPR_ICON_PLAY },   // jugar
-  { 264, 404, SPR_ICON_LIGHT },  // luz
-  { 326, 390, SPR_ICON_CLEAN },  // bano
+  { 91, 365, SPR_ICON_FOOD },   // comer
+  { 158, 404, SPR_ICON_PLAY },   // jugar
+  { 308, 404, SPR_ICON_LIGHT },  // luz
+  { 375, 365, SPR_ICON_CLEAN },  // bano
 };
 #define BTN_HALF 26  // boton de 52x52
-#define BTN_HIT 36   // radio tactil (un poco mas generoso)
+#define HOME_BTN_Y 426
+static bool homeMenuOpen = false;
+static bool officeMenuOpen = false;
+static int8_t officePage = -1;
+static bool manualClockOpen = false;
+#define BTN_HIT 30   // radio tactil (un poco mas generoso)
 #define FEED_X 134    // selector de comida: 3 casillas de 66 px (baya, chuche, medicina)
 #define FEED_Y 288    // y encima, si hay, otra fila con pescado y frutas (lo del ocio)
 #define FEED_H 72
