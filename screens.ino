@@ -275,7 +275,7 @@ void renderStats() {
   statRow(y += dy, S_ST_DONE, v);
   snprintf(v, sizeof(v), "%u", pet.bestStreak);
   statRow(y += dy, S_ST_STREAK, v);
-  snprintf(v, sizeof(v), "%u", pet.totalMedals);
+  snprintf(v, sizeof(v), "%lu", (unsigned long)pet.totalMedals + pet.walkBattle.medals);
   statRow(y += dy, S_ST_MEDALS, v);
   snprintf(v, sizeof(v), "%u", pet.totalBadges());
   statRow(y += dy, S_ST_BADGES, v);

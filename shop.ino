@@ -354,11 +354,12 @@ void renderShop() {
 
 // filas de la pantalla de elegir huevo: los tres de la tienda siempre, los del ocio si hay,
 // el de region si hay y el boton de la tienda. Con muchas, mas juntas y empezando mas arriba
-enum : int8_t { VAC_REGION = 20, VAC_SHOP = 21 };
+enum : int8_t { VAC_REGION = 20, VAC_SHOP = 21, VAC_WALK = 22 };
 static int vacRows(int8_t out[10]) {
   int n = 0;
   for (int k = 0; k < EGG_KINDS; k++)
     if (k < EGG_BASIC || pet.bag[eggItem(k)] > 0) out[n++] = k;
+  if (pet.walkBattle.count) out[n++] = VAC_WALK;
   if (pet.regionEggs) out[n++] = VAC_REGION;
   out[n++] = VAC_SHOP;
   return n;
@@ -380,7 +381,13 @@ void drawVacant() {
       continue;
     }
     char l[32];
-    if (rows[i] == VAC_REGION) {  // huevos legendarios shiny de region (premio de pokedex completa)
+    if (rows[i] == VAC_WALK) {
+      const auto &egg = pet.walkBattle.eggs[0];
+      gfx->fillRoundRect(VAC_X, y, VAC_W, h, 12, UI_WHITE);
+      gfx->drawRoundRect(VAC_X, y, VAC_W, h, 12, UI_BAR_OK);
+      drawItemIcon(eggItem(egg.grade), VAC_X + 2, y + h / 2 - 26);
+      snprintf(l, sizeof(l), "%s  x%u", T(S_WALK_EGG), unsigned(pet.walkBattle.count));
+    } else if (rows[i] == VAC_REGION) {  // huevos legendarios shiny de region (premio de pokedex completa)
       gfx->fillRoundRect(VAC_X, y, VAC_W, h, 12, UI_WHITE);
       gfx->drawRoundRect(VAC_X, y, VAC_W, h, 12, UI_BAR_WARN);
       drawMap(SPR_EGG, SPRITE_H, VAC_X + 10, y + h / 2 - 16, 1, false);
@@ -409,6 +416,7 @@ void vacantTap(int16_t x, int16_t y) {
   int i = (y - vacY0(n)) / step;
   if (i >= n) return;
   if (rows[i] == VAC_SHOP) openShop(0);
+  else if (rows[i] == VAC_WALK) pet.hatchWalkEgg();
   else if (rows[i] == VAC_REGION) pet.hatchRegionEgg();
   else if (!pet.hatchEgg(rows[i])) toast(T(S_NONE_LEFT));
 }

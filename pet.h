@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "companion_id.h"
+#include "walk_battle.h"
 #include <Preferences.h>
 #include <stddef.h>  // offsetof
 
@@ -261,6 +262,10 @@ public:
   uint32_t harvestDay = 0;    // ultimo dia de cosecha de la granja
   // de por vida (del jugador), para la pagina de estadisticas
   uint16_t raisedCount = 0;   // compañeros nacidos
+  WalkBattleProgress walkBattle;
+  bool beginWalkBattle();
+  bool winWalkBattle(WalkEgg egg);
+  bool hatchWalkEgg();
   uint32_t stepsTotal = 0;    // pasos de siempre
   uint32_t chessPtsTotal = 0; // puntos ganados con el ajedrez
   // ocio (fun.ino): huerto (hora a la que se planto cada parcela, 0 = vacia; regada: bit p),
@@ -402,8 +407,10 @@ public:
   bool takeSelfMed();
   // el sketch: con USB y sin atenderlo un rato, se cuida solo (hasta la mitad)
   void setGuardian(bool on) { guardian = on; }
+  void setAutoRaise(bool enabled);
+  bool autoRaiseEnabled() const { return autoRaise; }
   void eggTap();  // tocar el huevo: 3 toques y eclosiona
-  void newEgg(uint8_t kind = EGG_COMMON);  // huevo nuevo (el primero: eleccion de inicial)
+  void newEgg(uint8_t kind = EGG_COMMON, int16_t fixedDex = 0);  // huevo nuevo (el primero: eleccion de inicial)
   void release();  // soltar (pulsacion larga + confirmar)
   void syncClock(uint32_t nowEpoch);  // aplica el tiempo transcurrido apagado
   void setClock(uint32_t nowEpoch);   // fija la hora sin aplicar progresion
@@ -498,6 +505,7 @@ private:
   uint32_t eatUntil = 0;
   uint32_t heartUntil = 0;
   uint32_t evolveUntil = 0;
+  uint8_t walkEggGradeOverride = 0; // zero for ordinary eggs
   int16_t eggTarget = 1;       // dex oculto que saldra del huevo
   bool eggShiny = false;       // sorpresa sorteada al crear el huevo
   uint8_t eggTaps = 0;
@@ -524,6 +532,7 @@ private:
   uint16_t leagueWon = 0;       // ligas ganadas: un bit por region
   uint16_t gymTry[72] = {};     // dia (today()) del ultimo intento en cada gimnasio
   uint16_t leagueTry[9] = {};
+  bool autoRaise = false;
   bool guardian = false;       // se cuida solo (ver setGuardian); asi no enferma
   void autoCare();
   uint8_t weather = PW_NONE;

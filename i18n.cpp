@@ -134,6 +134,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "SFX ON", "SFX OFF", "BGM ON", "BGM OFF",
     "Study", "Deepgong", "End study", "Study complete", "Choose a duration", "Could not save", "End study?",
     "Vol", "Level Potion",
+    "Sports", "Battle", "Choose a move", "Dealt", "Taken", "Quick Attack", "Tackle", "Swift", "Protect",
+    "Walk Battle", "Encounter Egg", "You won!", "You lost", "Walk Medal +1",
   },
   // ---------------- ZH ----------------
   // Chino simplificado. Los especificadores van en el orden de la fila
@@ -304,6 +306,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "音效开", "音效关", "音乐开", "音乐关",
     "计时", "迪普", "结束计时", "时间到", "选择时长", "保存失败", "结束计时?",
     "音量", "升级药水",
+    "运动", "对战", "选择行动", "攻击", "HP -", "快攻", "重击", "能量波", "防守",
+    "步行对战", "对战蛋", "胜利！", "输了", "奖牌 +1",
   },
   // ---------------- KO ----------------
   // Korean UTF-8; keep printf arguments in the same order as English.
@@ -433,6 +437,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "효과음 켬", "효과음 끔", "BGM 켬", "BGM 끔",
     "공부하기", "딥공이", "공부 종료", "공부 완료", "시간 선택", "저장 실패", "공부 종료?",
     "소리", "레벨 물약",
+    "스포츠", "대결", "행동 선택", "공격", "피해", "전광석화", "몸통박치기", "스피드스타", "방어",
+    "걸음 전투", "전투 보상 알", "승리!", "패배", "걸음 메달 +1",
   },
 };
 

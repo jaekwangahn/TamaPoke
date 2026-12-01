@@ -1,11 +1,11 @@
-// Gimnasios: torneos por equipos, nada de peleas (gym.h: reglas; gyms.h: lideres, medallas y
+// Gimnasios: combates por turnos y torneos por equipos (gym.h: reglas; gyms.h: lideres, medallas y
 // equipos de cada region). 8 por region, en orden, solo en regiones abiertas; al final, la
 // liga (alto mando y campeon, uno tras otro). Se juega a 3 contra 3: el compañero y dos de
 // la granja contra los tres del lider; en cada prueba uno contra uno, gana quien se lleve 2.
 // Un intento al dia por gimnasio (y por liga). Las pruebas las juega sports.ino.
 // (pestaña de TamaPoke.ino: Arduino la une al final del principal)
 
-enum : uint8_t { GY_LIST = 0, GY_DETAIL, GY_TEAM, GY_ORDER, GY_END };
+enum : uint8_t { GY_LIST = 0, GY_DETAIL, GY_TEAM, GY_ORDER, GY_END, GY_COMBAT };
 static uint8_t gyStage = GY_LIST, gyRegion = 0, gySel = 0;  // gySel 0..7 gimnasio, 8 liga
 static bool gyLeague = false;
 static uint8_t lgMember = 0;             // liga: 0..3 alto mando, 4 campeon
@@ -19,6 +19,21 @@ static bool gyWon = false;
 static uint8_t gyItem = 0xFF;            // regalo con la medalla
 static bool gyNewBadge = false;
 static uint32_t gyEndAt = 0;
+static uint8_t combatSize = 0, combatAlly = 0, combatRival = 0;
+static GymFighter allies[3], rivals[3];
+static GymTurn combatLog;
+static bool combatHasTurn = false;
+static uint32_t combatLastTurn = 0;
+static constexpr uint32_t COMBAT_IMPACT_MS = 430;
+static constexpr uint32_t COMBAT_TURN_MS = 2 * COMBAT_IMPACT_MS;
+static bool combatAnimating = false;
+static bool combatAllyFirst = false;
+static GymMove combatMove, combatReply;
+
+static bool walkMatch = false;
+static bool walkRewardSaved = false;
+static WalkEgg walkReward;
+static uint16_t walkOpponentLevel = 1;
 static bool gyPractice = false;         // consola GYM: sin gastar el intento ni ganar nada
 
 // Gym-person, city and badge proper names currently have EN/ZH source data.
@@ -33,6 +48,7 @@ static Athlete foeAthlete(int i) { return leaderAthlete(foe().team[i], foeDiffic
 
 void openGyms() {
   if (pet.ceremony) return;
+  walkMatch = false;
   gymsOpen = true;
   gyPractice = false;
   gyStage = GY_LIST;
@@ -144,7 +160,7 @@ static void gymListTap(int16_t x, int16_t y) {
 
 // por que no se puede retar ahora (nullptr = si se puede)
 static const char *gymBlocked() {
-  if (gyPractice) return farmCount() < 2 ? T(S_NEED_FARM2) : nullptr;
+  if (gyPractice) return pet.vacant || pet.isEgg() ? T(S_HATCH_FIRST) : nullptr;
   const char *s = sportsBlocked();
   if (s) return s;
   if (gyRegion >= pet.unlockedRegions()) return T(S_REGION_LOCKED);
@@ -155,7 +171,6 @@ static const char *gymBlocked() {
     if (!pet.gymOpen(gyRegion, gySel)) return T(S_GYM_NEED_BADGE);
     if (pet.gymTriedToday(gyRegion, gySel)) return T(S_GYM_TRIED);
   }
-  if (farmCount() < 2) return T(S_NEED_FARM2);
   return nullptr;
 }
 
@@ -215,29 +230,30 @@ static void renderGymDetail() {
   }
   drawTeamThumbs(p.team, 206);
   const char *no = gymBlocked();
-  bool repetir = !gyLeague && pet.hasBadge(gyRegion, gySel);
-  gfx->fillRoundRect(CX - 100, 300, 200, 46, 14, no ? UI_TRACK : UI_BAR_OK);
-  gfx->setTextColor(no ? UI_HINT : UI_WHITE);
-  setSize(2);
-  const char *b = T(repetir ? S_REMATCH : S_CHALLENGE);
-  setCur(CX - textW(b, 2) / 2, 315);
-  printT(b);
+  if (!gyLeague) {
+    gymCombatButton(CX - 148, 280, 140, "1:1", !no);
+    gymCombatButton(CX + 8, 280, 140, "3:3", !no && farmCount() >= 2);
+  }
+  gymCombatButton(CX - 100, 333, 200, T(S_GYM_SPORTS), !no && farmCount() >= 2);
   if (no) {
     gfx->setTextColor(UI_BAR_BAD);
-    setCur(centerX(no, 2), 360);
+    setSize(2);
+    setCur(centerX(no, 2), 390);
     printT(no);
   }
   drawToast();
 }
 
 static void gymDetailTap(int16_t x, int16_t y) {
-  if (y < 300 || y > 346 || abs(x - CX) > 100) {  // fuera del boton: a la lista
-    gyStage = GY_LIST;
-    return;
-  }
-  const char *no = gymBlocked();
-  if (no) { toast(no); return; }
+  const bool fight = !gyLeague && y >= 280 && y < 324 &&
+                     abs(x - CX) >= 8 && abs(x - CX) <= 148;
+  const bool sports = y >= 333 && y < 377 && abs(x - CX) <= 100;
+  if (!fight && !sports) { gyStage = GY_LIST; return; }
+  if (const char *no = gymBlocked()) { toast(no); return; }
+  combatSize = fight ? (x < CX ? 1 : 3) : 0;
+  if (combatSize != 1 && farmCount() < 2) { toast(T(S_NEED_FARM2)); return; }
   sfxPlay(SFX_TAP);
+  if (combatSize == 1) { startGymCombat(); return; }
   farmPick[0] = farmPick[1] = -1;
   gyPage = 0;
   gyStage = GY_TEAM;
@@ -273,7 +289,7 @@ static void renderGymTeam() {
   // el compañero siempre va
   const uint8_t *t = thumbs.get(pet.speciesId);
   if (t) drawThumb(t, CX - 32, 74, 2, false);
-  drawFitMarks(pet.speciesId, CX - 40, 74, 80);
+  if (!combatSize) drawFitMarks(pet.speciesId, CX - 40, 74, 80);
   for (int i = 0; i < 6; i++) {
     int idx = gyPage * 6 + i;
     if (idx >= farmCount()) break;
@@ -283,7 +299,7 @@ static void renderGymTeam() {
     gfx->drawRoundRect(x, y, FT_CELL - 6, FT_CELL - 6, 12, sel ? UI_BAR_OK : UI_TRACK);
     const uint8_t *th = thumbs.get(farmAt(idx).speciesId);
     if (th) drawThumbIn(th, x, y, 2, false, FT_CELL - 6);
-    drawFitMarks(farmAt(idx).speciesId, x, y, FT_CELL - 6);
+    if (!combatSize) drawFitMarks(farmAt(idx).speciesId, x, y, FT_CELL - 6);
   }
   bool listo = farmPick[0] >= 0 && farmPick[1] >= 0;
   gfx->fillRoundRect(CX - 90, 340, 180, 42, 14, listo ? UI_BAR_OK : UI_TRACK);
@@ -328,7 +344,8 @@ static void gymTeamTap(int16_t x, int16_t y) {
   if (y >= 340 && y <= 382 && abs(x - CX) < 90) {
     if (farmPick[0] < 0 || farmPick[1] < 0) { toast(T(S_PICK_TWO)); return; }
     sfxPlay(SFX_TAP);
-    toOrder();
+    if (combatSize == 3) startGymCombat();
+    else toOrder();
     return;
   }
   if (x < FT_X0 || y < FT_Y0) return;
@@ -441,6 +458,8 @@ void gymScoreLine(int y, bool won) {
   printT(t);
 }
 
+static void finishGym(bool won);
+
 void gymRoundDone(bool won) {
   if (won) gyWins++;
   else gyLost++;
@@ -449,7 +468,18 @@ void gymRoundDone(bool won) {
     startRound();
     return;
   }
-  gyWon = gyWins >= 2;
+  finishGym(gyWins >= 2);
+}
+
+static void finishGym(bool won) {
+  gyWon = won;
+  if (walkMatch) {
+    walkRewardSaved = won && !gyPractice && pet.winWalkBattle(walkReward);
+    sfxPlay(won ? SFX_MEDAL : SFX_TAP);
+    gyEndAt = millis();
+    gyStage = GY_END;
+    return;
+  }
   gyItem = 0xFF;
   gyNewBadge = false;
   if (gyPractice) {
@@ -476,7 +506,33 @@ void gymRoundDone(bool won) {
                 gyNewBadge, gyItem);
 }
 
+static void renderWalkResult() {
+  gfx->fillScreen(0x1088);
+  gfx->setTextColor(UI_WHITE);
+  setSize(4);
+  const char *title = T(gyWon ? S_WALK_VICTORY : S_WALK_DEFEAT);
+  setCur(centerX(title, 4), 77);
+  printT(title);
+  if (walkRewardSaved) {
+    drawBadge(CX - 55, 177, 28, typeOf(walkReward.dex), true);
+    drawItemIcon(eggItem(walkReward.grade), CX + 26, 153);
+    char reward[64];
+    snprintf(reward, sizeof(reward), "%s +1   %s", T(S_WALK_EGG),
+             T(ITEM_NAME[eggItem(walkReward.grade)]));
+    setSize(2);
+    setCur(centerX(T(S_WALK_MEDAL), 2), 231);
+    printT(T(S_WALK_MEDAL));
+    setCur(centerX(reward, 2), 263);
+    printT(reward);
+    const char *name = dexName(walkReward.dex);
+    setCur(centerX(name, 2), 291);
+    printT(name);
+  }
+  gymCombatButton(CX - 90, 350, 180, T(S_BACK), true);
+}
+
 static void renderGymEnd() {
+  if (walkMatch) { renderWalkResult(); return; }
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   char t[64];
@@ -487,9 +543,11 @@ static void renderGymEnd() {
     setCur(centerX(m, 2), 84);
     printT(m);
     drawTeamThumbs(foe().team, 120);
-    snprintf(t, sizeof(t), "%s %u : %u %s", T(S_YOU), (unsigned)gyWins, (unsigned)gyLost, gtx(foe().en, foe().zh));
-    setCur(centerX(t, 2), 212);
-    printT(t);
+    if (!combatSize) {
+      snprintf(t, sizeof(t), "%s %u : %u %s", T(S_YOU), (unsigned)gyWins, (unsigned)gyLost, gtx(foe().en, foe().zh));
+      setCur(centerX(t, 2), 212);
+      printT(t);
+    }
     gfx->setTextColor(UI_HINT);
     setCur(centerX(T(S_GYM_TIP1), 2), 262);
     printT(T(S_GYM_TIP1));
@@ -537,6 +595,7 @@ static void renderGymEnd() {
 void gymsPractice(uint8_t r, uint8_t k) {
   if (r >= REGION_COUNT || k > 8) return;
   hubOpen = gymsOpen = true;
+  walkMatch = false;
   gyPractice = true;
   gyRegion = r;
   gySel = k;
@@ -545,10 +604,283 @@ void gymsPractice(uint8_t r, uint8_t k) {
   gyStage = GY_DETAIL;
 }
 
+static void gymCombatButton(int x, int y, int w, const char *label, bool enabled) {
+  gfx->fillRoundRect(x, y, w, 44, 12, enabled ? UI_BAR_OK : UI_TRACK);
+  gfx->setTextColor(enabled ? UI_WHITE : UI_INK);
+  setSize(2);
+  setCur(x + (w - textW(label, 2)) / 2, y + 14);
+  printT(label);
+}
+
+static void startGymCombat() {
+  if (const char *no = gymBlocked()) { toast(no); return; }
+  if (!gyPractice && !pet.startGym(gyRegion, gySel)) { toast(T(S_GYM_TRIED)); return; }
+  allies[0] = gymFighter(petAthlete(), pet.level());
+  const uint8_t difficulty = foeDifficulty();
+  const int rivalLevel = 5 + 2 * difficulty;
+  for (int i = 0; i < combatSize; ++i) {
+    if (i) {
+      const int idx = farmPick[i - 1];
+      allies[i] = gymFighter(farmAthlete(idx), farmLevel(farmAt(idx), pet));
+    }
+    const int foeSlot = combatSize == 1 ? 2 : i;
+    rivals[i] = gymFighter(foeAthlete(foeSlot), rivalLevel);
+  }
+  combatAlly = combatRival = 0;
+  combatHasTurn = combatAnimating = false;
+  gyStage = GY_COMBAT;
+}
+
+void startWalkEncounter(bool practice) {
+  if (!mainScreenFree() || sportsBlocked() || pet.ceremony) return;
+  if (!practice && !pet.beginWalkBattle()) return;
+
+  walkMatch = true;
+  gyPractice = practice;
+  walkRewardSaved = false;
+  walkReward.dex = random(1, DEX_COUNT + 1);
+  walkReward.grade = walkEggGrade(random(100));
+  walkOpponentLevel = walkRivalLevel(pet.level(), random(-8, 9));
+  allies[0] = gymFighter(petAthlete(), pet.level());
+  rivals[0] = gymFighter(athleteOf(walkReward.dex), walkOpponentLevel);
+  combatSize = 1;
+  combatAlly = combatRival = 0;
+  combatHasTurn = combatAnimating = false;
+  gymsOpen = true;
+  gyStage = GY_COMBAT;
+  wakeScreen(millis());
+}
+
+void updateWalkEncounter() {
+  if (!screenOff && pet.walkBattle.ready(pet.stepsTotal)) startWalkEncounter(false);
+}
+
+struct GymTypeMoveName {
+  const char *en;
+  const char *ko;
+};
+
+static constexpr GymTypeMoveName GYM_TYPE_MOVES[] = {
+  {"Swift", "스피드스타"}, {"Flamethrower", "화염방사"}, {"Water Gun", "물대포"},
+  {"Razor Leaf", "잎날가르기"}, {"Thunderbolt", "10만볼트"}, {"Blizzard", "눈보라"},
+  {"Aura Sphere", "파동탄"}, {"Sludge Bomb", "오물폭탄"}, {"Earth Power", "대지의힘"},
+  {"Gust", "바람일으키기"}, {"Psychic", "사이코키네시스"}, {"Struggle Bug", "벌레의저항"},
+  {"Rock Slide", "스톤샤워"}, {"Night Shade", "나이트헤드"}, {"Dragon Pulse", "용의파동"},
+  {"Dark Pulse", "악의파동"}, {"Flash Cannon", "러스터캐논"}, {"Draining Kiss", "드레인키스"},
+};
+static_assert(sizeof(GYM_TYPE_MOVES) / sizeof(GYM_TYPE_MOVES[0]) == TY_COUNT);
+
+static const char *gymSkillName(GymMove move, uint8_t type) {
+  if (move != GymMove::Pulse) return T(StrId(S_GYM_QUICK + uint8_t(move)));
+  if (gLang == LANG_ZH) return T(StrId(S_TY_NORMAL + type));
+  const auto &name = GYM_TYPE_MOVES[type];
+  return gLang == LANG_KO ? name.ko : name.en;
+}
+
+static uint16_t gymSkillColor(GymMove move, uint8_t type) {
+  constexpr uint16_t colors[] = {0x61FF, 0xFBA5, 0xA27F, 0x4F9A};
+  return move == GymMove::Pulse && type != TY_NORMAL ? TYPE_COL[type] : colors[uint8_t(move)];
+}
+
+static constexpr int GYM_ALLY_X = 128, GYM_ALLY_GROUND = 296;
+static constexpr int GYM_RIVAL_X = 326, GYM_RIVAL_GROUND = 202;
+
+static void drawGymFighter(const GymFighter &fighter, int cx, int ground, bool hit) {
+  gfx->fillEllipse(cx, ground, 67, 13, 0x210C);
+  gfx->drawEllipse(cx, ground, 66, 12, hit ? UI_WHITE : 0x4AB4);
+  if (fighter.dex == DEEPGONG_ID) {
+    drawDeepgongPet(cx, ground - 2, 4, false, pet.deepgongStudyLevels + 1);
+  } else if (const uint8_t *thumb = thumbs.get(fighter.dex)) {
+    const int width = thumb[0], height = thumb[1];
+    const auto *palette = thumb + 3;
+    const auto *pixels = palette + 2 * thumb[2];
+    int left = width, right = -1, top = height, bottom = -1;
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x) {
+        if (pixels[y * width + x] == 0xFF) continue;
+        left = min(left, x);
+        right = max(right, x);
+        top = min(top, y);
+        bottom = y;
+      }
+    }
+    if (right < left) return;
+    const int visibleWidth = right - left + 1, visibleHeight = bottom - top + 1;
+    const int scale = max(1, min(112 / visibleWidth, 96 / visibleHeight));
+    const int ox = cx - visibleWidth * scale / 2, oy = ground - visibleHeight * scale - 3;
+    for (int y = top; y <= bottom; ++y) {
+      const auto *row = pixels + y * width + left;
+      forRuns(visibleWidth, [&](int x) { return indexedKey(row[x], false); },
+              [&](int x, int count, int color) {
+                const uint16_t rgb = palette[2 * color] | (palette[2 * color + 1] << 8);
+                gfx->fillRect(ox + x * scale, oy + (y - top) * scale, count * scale, scale, rgb);
+              });
+    }
+  }
+}
+
+static void drawGymHp(const GymFighter &fighter, int x, int y, int index, int hp) {
+  const char *name = dexName(fighter.dex);
+  gfx->fillRoundRect(x, y, 166, 65, 12, 0x1909);
+  gfx->drawRoundRect(x, y, 166, 65, 12, 0x3A31);
+  gfx->setTextColor(UI_WHITE);
+  setSize(textW(name, 2) > 142 ? 1 : 2);
+  setCur(x + 12, y + 10);
+  printT(name);
+  char label[28];
+  snprintf(label, sizeof(label), "%d/%d   %d/%d", hp, fighter.maxHp, index + 1, combatSize);
+  setSize(2);
+  setCur(x + 12, y + 29);
+  printT(label);
+  gfx->fillRoundRect(x + 12, y + 50, 142, 7, 3, 0x398E);
+  if (hp) gfx->fillRoundRect(x + 12, y + 50, 142 * hp / fighter.maxHp, 7, 3,
+                            hp * 3 <= fighter.maxHp ? 0xFB66 : 0x4F9A);
+}
+
+static void gymImpact(GymMove move, bool fromAlly, int elapsed, int damage, bool shield, uint8_t type) {
+  const int sx = fromAlly ? GYM_ALLY_X : GYM_RIVAL_X;
+  const int sy = (fromAlly ? GYM_ALLY_GROUND : GYM_RIVAL_GROUND) - 57;
+  const int tx = fromAlly ? GYM_RIVAL_X : GYM_ALLY_X;
+  const int ty = (fromAlly ? GYM_RIVAL_GROUND : GYM_ALLY_GROUND) - 57;
+  const uint16_t color = gymSkillColor(move, type);
+  if (shield) {
+    for (int ring = 0; ring < 3; ++ring)
+      gfx->drawCircle(tx, ty, 35 + (elapsed / 8 + ring * 7) % 19, 0x4F9A);
+  }
+  if (!damage) return;
+  if (elapsed < 165 && move == GymMove::Pulse) {
+    const int x = sx + (tx - sx) * elapsed / 165;
+    const int y = sy + (ty - sy) * elapsed / 165;
+    gfx->drawLine(sx, sy, x, y, color);
+    gfx->fillCircle(x, y, 9, color);
+    gfx->fillCircle(x, y, 4, UI_WHITE);
+    return;
+  }
+  if (elapsed < 165) return;
+  const int radius = 12 + (elapsed - 165) / 6;
+  if (move == GymMove::Quick) {
+    gfx->drawLine(tx - radius, ty + 12, tx + radius, ty - 14, color);
+    gfx->drawLine(tx - radius + 8, ty + 18, tx + radius, ty - 5, UI_WHITE);
+  } else {
+    gfx->drawCircle(tx, ty, radius, color);
+    if (move == GymMove::Heavy) gfx->drawCircle(tx, ty, radius + 5, color);
+  }
+  for (int i = 0; i < 8; ++i) {
+    const float angle = i * 0.785398f;
+    const int dx = int(cosf(angle) * radius), dy = int(sinf(angle) * radius);
+    gfx->drawLine(tx + dx / 2, ty + dy / 2, tx + dx, ty + dy, color);
+  }
+  char label[12];
+  snprintf(label, sizeof(label), "-%d", damage);
+  gfx->setTextColor(UI_WHITE);
+  setSize(3);
+  setCur(tx - textW(label, 3) / 2, ty - 35 - (elapsed - 165) / 9);
+  printT(label);
+}
+
+static void finishCombatAnimation() {
+  combatAnimating = false;
+  if (!rivals[combatRival].hp && ++combatRival == combatSize) finishGym(true);
+  else if (!allies[combatAlly].hp && ++combatAlly == combatSize) finishGym(false);
+}
+
+static void renderGymCombat() {
+  const int elapsed = combatAnimating ? millis() - combatLastTurn : 0;
+  if (combatAnimating && elapsed >= COMBAT_TURN_MS) {
+    finishCombatAnimation();
+    if (gyStage != GY_COMBAT) { renderGymEnd(); return; }
+  }
+  const int phase = elapsed % COMBAT_IMPACT_MS;
+  const bool fromAlly = elapsed < COMBAT_IMPACT_MS ? combatAllyFirst : !combatAllyFirst;
+  const auto move = fromAlly ? combatMove : combatReply;
+  const int damage = fromAlly ? combatLog.dealt : combatLog.taken;
+  const bool impact = combatAnimating && phase >= 165 && phase < 245 && damage;
+  const int advance = combatAnimating && move != GymMove::Guard && damage && phase < 165
+                        ? (phase < 82 ? phase : 165 - phase) / 4 : 0;
+  gfx->fillScreen(0x1088);
+  for (int y = 0; y < 320; y += 8)
+    gfx->fillRect(0, y, 466, 8, lerp565(0x1088, 0x2170, y, 320));
+  for (int i = 0; i < 23; ++i) {
+    const int x = (i * 97 + 41) % 466, y = 76 + (i * 53) % 219;
+    gfx->fillCircle(x, y, 1 + (i % 3 == 0), i % 4 ? 0x3991 : 0x8C7C);
+  }
+  gfx->drawFastHLine(84, 307, 298, 0x4AB4);
+  char title[48];
+  snprintf(title, sizeof(title), "%s  %u:%u", T(walkMatch ? S_WALK_BATTLE : S_GYM_BATTLE), unsigned(combatSize), unsigned(combatSize));
+  gfx->setTextColor(UI_WHITE);
+  setSize(3);
+  setCur(centerX(title, 3), 40);
+  printT(title);
+  if (walkMatch) {
+    char level[18];
+    snprintf(level, sizeof(level), "RIVAL Lv.%u", unsigned(walkOpponentLevel));
+    setSize(2);
+    setCur(centerX(level, 2), 66);
+    printT(level);
+  }
+  const auto &mine = allies[combatAlly];
+  const auto &rival = rivals[combatRival];
+  drawGymFighter(rival, GYM_RIVAL_X - (!fromAlly ? advance : 0), GYM_RIVAL_GROUND, impact && fromAlly);
+  drawGymFighter(mine, GYM_ALLY_X + (fromAlly ? advance : 0), GYM_ALLY_GROUND, impact && !fromAlly);
+  const bool firstApplied = elapsed >= 165, secondApplied = elapsed >= COMBAT_IMPACT_MS + 165;
+  drawGymHp(rival, 55, 91, combatRival,
+            rival.hp + (combatAnimating && !(combatAllyFirst ? firstApplied : secondApplied) ? combatLog.dealt : 0));
+  drawGymHp(mine, 241, 218, combatAlly,
+            mine.hp + (combatAnimating && !(combatAllyFirst ? secondApplied : firstApplied) ? combatLog.taken : 0));
+  const uint8_t allyType = typeOf(mine.dex);
+  const uint8_t actingType = fromAlly ? allyType : typeOf(rival.dex);
+  if (combatAnimating) gymImpact(move, fromAlly, phase, damage,
+                               !fromAlly && combatMove == GymMove::Guard, actingType);
+
+  char report[48];
+  const char *message = T(S_GYM_CHOOSE_MOVE);
+  if (combatHasTurn) {
+    snprintf(report, sizeof(report), "%s %d / %s %d", T(S_GYM_DEALT), combatLog.dealt,
+             T(S_GYM_TAKEN), combatLog.taken);
+    message = combatAnimating ? gymSkillName(move, actingType) : report;
+  }
+  gfx->setTextColor(UI_WHITE);
+  setSize(2);
+  setCur(centerX(message, 2), 320);
+  printT(message);
+  for (int i = 0; i < 4; ++i) {
+    const int x = CX - 123 + (i % 2) * 126, y = 345 + (i / 2) * 41;
+    const uint16_t color = gymSkillColor(GymMove(i), allyType);
+    const bool selected = combatAnimating && uint8_t(combatMove) == i;
+    gfx->fillRoundRect(x, y, 120, 36, 10, selected ? 0x3190 : 0x1909);
+    gfx->drawRoundRect(x, y, 120, 36, 10, color);
+    const char *label = gymSkillName(GymMove(i), allyType);
+    gfx->setTextColor(UI_WHITE);
+    const int size = textW(label, 2) <= 112 ? 2 : 1;
+    setSize(size);
+    setCur(x + (120 - textW(label, size)) / 2, y + (size == 2 ? 11 : 14));
+    printT(label);
+  }
+}
+
+static void gymCombatTap(int16_t x, int16_t y) {
+  const int col = x - (CX - 123), row = y - 345;
+  if (combatAnimating || col < 0 || col >= 246 || row < 0 || row >= 77 ||
+      col % 126 >= 120 || row % 41 >= 36) return;
+  combatMove = GymMove(row / 41 * 2 + col / 126);
+  combatReply = GymMove(random(3));
+  GymFighter &mine = allies[combatAlly], &rival = rivals[combatRival];
+  combatAllyFirst = gymMoveSpeed(mine, combatMove) >= gymMoveSpeed(rival, combatReply);
+  combatLog = gymResolveTurn(mine, rival, combatMove, combatReply);
+  if (combatMove == GymMove::Guard && mine.hp && rival.hp) {
+    combatLog.dealt = min(rival.hp, 4 + mine.attack / 8);
+    rival.hp -= combatLog.dealt;
+  }
+  combatHasTurn = combatAnimating = true;
+  combatLastTurn = millis();
+  sfxPlay(SFX_TAP);
+}
+
 // ---------- pantalla, toques y deslizar ----------
 
 void renderGyms() {
   switch (gyStage) {
+    case GY_COMBAT: renderGymCombat(); break;
     case GY_LIST: renderGymList(); break;
     case GY_DETAIL: renderGymDetail(); break;
     case GY_TEAM: renderGymTeam(); break;
@@ -560,6 +892,7 @@ void renderGyms() {
 
 void gymsTap(int16_t x, int16_t y) {
   switch (gyStage) {
+    case GY_COMBAT: gymCombatTap(x, y); break;
     case GY_LIST: gymListTap(x, y); break;
     case GY_DETAIL: gymDetailTap(x, y); break;
     case GY_TEAM: gymTeamTap(x, y); break;
@@ -567,13 +900,18 @@ void gymsTap(int16_t x, int16_t y) {
     default:
       if (millis() - gyEndAt < 1500) break;  // no con un toque que aun llega
       for (int i = 0; i < 2; i++) rivalPmd[i].unload();
-      gyStage = GY_LIST;
+      if (walkMatch) closeGyms();
+      else gyStage = GY_LIST;
   }
 }
 
 // en la lista: izquierda/derecha cambia de region (de la primera, a la derecha, se sale);
 // en las demas pantallas, a la derecha se vuelve atras
 void gymsSwipe(int dir) {
+  if (gyStage == GY_COMBAT) {
+    if (dir > 0) finishGym(false);
+    return;
+  }
   if (gyStage == GY_LIST) {
     int r = (int)gyRegion + (dir > 0 ? -1 : 1);
     if (r < 0) { closeGyms(); return; }
@@ -584,6 +922,7 @@ void gymsSwipe(int dir) {
     if (gyStage == GY_TEAM && farmPages9() > 1) gyPage = (gyPage + 1) % farmPages9();
     return;
   }
+  if (walkMatch && gyStage == GY_END) { closeGyms(); return; }
   if (gyStage == GY_DETAIL || gyStage == GY_END) gyStage = GY_LIST;
   else if (gyStage == GY_TEAM) gyStage = GY_DETAIL;
   else if (gyStage == GY_ORDER && !(gyLeague && lgMember > 0)) gyStage = GY_TEAM;  // la liga, ya empezada, sigue

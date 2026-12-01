@@ -340,6 +340,9 @@ void handleSerial() {
   } else if (line.startsWith("FUN ")) {  // FUN a: actividad a del ocio, de prueba (sin puntos ni premios, 600x); -1 sale
     funPractice(line.substring(4).toInt());
     Serial.println("DONE");
+  } else if (line == "WALKBATTLE") {  // encounter preview without steps or rewards
+    startWalkEncounter(true);
+    Serial.println("DONE");
   } else if (line.startsWith("GYM ")) {  // GYM r k: ficha del gimnasio k (8 = liga) de la region r, de prueba
     int r = line.substring(4).toInt(), sp = line.indexOf(' ', 4);
     if (sp > 0) gymsPractice((uint8_t)r, (uint8_t)line.substring(sp + 1).toInt());

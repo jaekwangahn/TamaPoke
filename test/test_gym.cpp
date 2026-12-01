@@ -1,6 +1,7 @@
 // Gimnasios (gym.h): pruebas de cada tipo, rivales cada vez mas fuertes y alineacion.
 #include "framework.h"
 #include "../gym.h"
+#include "../gym_combat.h"
 
 static bool tiene(const uint8_t ev[3], uint8_t e) { return ev[0] == e || ev[1] == e || ev[2] == e; }
 
@@ -47,4 +48,23 @@ TEST(gym, la_serie_cuenta_bien_cada_prueba) {
   CHECK(!wonRound(EV_SPRINT, 13.0f, 12.0f));
   CHECK(wonRound(EV_LIFT, 180, 160));          // mas kilos
   CHECK(wonRound(EV_DIVE, 70, 70));            // empate: para el jugador
+}
+
+TEST(gym, quick_move_can_prevent_a_slower_knockout_reply) {
+  GymFighter ally{1, 1, 50, 50, 40, 40};
+  GymFighter rival{4, 1, 50, 50, 40, 60};
+  const auto turn = gymResolveTurn(ally, rival, GymMove::Quick, GymMove::Heavy);
+  CHECK_EQ(ally.hp, 1);
+  CHECK_EQ(rival.hp, 0);
+  CHECK_EQ(turn.dealt, 1);
+  CHECK_EQ(turn.taken, 0);
+}
+
+TEST(gym, guard_reduces_damage_and_level_improves_stats) {
+  const auto low = gymFighter(athleteOf(1), 1);
+  const auto high = gymFighter(athleteOf(1), 40);
+  CHECK(high.maxHp > low.maxHp);
+  CHECK(high.attack > low.attack);
+  CHECK(gymStrikeDamage(high, low, GymMove::Heavy, true) <
+        gymStrikeDamage(high, low, GymMove::Heavy, false));
 }

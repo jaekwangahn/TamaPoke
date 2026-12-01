@@ -418,6 +418,18 @@ void onTap(int16_t x, int16_t y) {
     sfxPlay(SFX_TAP);
     return;
   }
+  if (y >= 48 && y < 84 && abs(x - CX) <= autoNameHalfWidth) {
+    const bool enabled = !pet.autoRaiseEnabled();
+    Preferences prefs;
+    if (prefs.begin("tamapoke", false)) {
+      prefs.putBool("autoRaise", enabled);
+      prefs.end();
+    }
+    pet.setAutoRaise(enabled);
+    toast(enabled ? "AUTO ON" : "AUTO OFF");
+    sfxPlay(SFX_TAP);
+    return;
+  }
   if (pet.questAway()) {  // de expedicion: no esta para botones ni mimos
     toast(T(S_AWAY));
     return;

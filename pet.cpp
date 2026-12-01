@@ -43,7 +43,7 @@ void Pet::begin() {
   lastTick = millis();
 }
 
-void Pet::newEgg(uint8_t kind) {
+void Pet::newEgg(uint8_t kind, int16_t fixedDex) {
   if (kind >= EGG_KINDS) kind = EGG_COMMON;
   vacant = false;
   ceremony = CER_NONE;
@@ -51,8 +51,9 @@ void Pet::newEgg(uint8_t kind) {
   weight = 0;
   speciesId = -1;
   prevSpeciesId = -1;
-  eggTarget = pickEggSpecies(kind);  // especie oculta segun rareza y pokedex
-  starterPick = (registeredCount() == 0);  // primera partida: el jugador elige inicial
+  walkEggGradeOverride = fixedDex ? kind + 1 : 0;
+  eggTarget = fixedDex ? fixedDex : pickEggSpecies(kind);  // especie oculta segun rareza y pokedex
+  starterPick = !fixedDex && (registeredCount() == 0);  // primera partida: el jugador elige inicial
   // sorteo shiny: 1/48 base, mejor con despedida y con racha/vinculo altos;
   // un amuleto shiny de la mochila (se gasta aqui) lo divide por 4
   int shinyBase = (lastEnd == CER_FAREWELL ? 24 : 48) - careBonus();
@@ -204,7 +205,7 @@ void Pet::tick() {
   if (!sick) {
     int riesgo = (poops >= 2 ? 4 : 0) + (weight > 50 ? 3 : 0) + (lowestStat() <= 20 ? 4 : 0);
     // resistencia: menos probabilidad (en milesimas x10 para no perder la rebaja)
-    if (!guardian && riesgo && (int)random(10000) < riesgo * (100 - resistPct()) / 10) {
+    if (!guardian && !autoRaise && riesgo && (int)random(10000) < riesgo * (100 - resistPct()) / 10) {
       sick = true;
       sickMinutes = 0;
     }
@@ -234,7 +235,7 @@ void Pet::tick() {
   if (hygiene < 30) dJoy -= 2;
   joy = clamp100(joy + dJoy);
 
-  if (guardian) autoCare();
+  if (guardian || autoRaise) autoCare();
 
   // caracter: su necesidad baja 1 mas cada 4 min
   if (ageMinutes % 4 == 0) {
@@ -307,6 +308,10 @@ bool Pet::lineHasUnregistered(int16_t base) const {
 }
 
 uint8_t Pet::eggRarity() const {
+  if (walkEggGradeOverride) {
+    constexpr uint8_t grades[] = {R_COMUN, R_RARO, R_LEGENDARIO};
+    return grades[walkEggGradeOverride - 1];
+  }
   return (eggTarget >= 1 && eggTarget <= DEX_COUNT) ? DEX_TBL[eggTarget].rarity : R_COMUN;
 }
 
@@ -1082,6 +1087,35 @@ bool Pet::usePotion(uint8_t item) {
   return true;
 }
 
+bool Pet::beginWalkBattle() {
+  auto next = walkBattle;
+  if (!next.begin(stepsTotal)) return false;
+  // Persist the step count before moving the checkpoint past the old save.
+  if (prefs.putUInt("stpt", stepsTotal) != sizeof(stepsTotal) ||
+      prefs.putBytes("walkBattle", &next, sizeof(next)) != sizeof(next)) return false;
+  walkBattle = next;
+  return true;
+}
+
+bool Pet::winWalkBattle(WalkEgg egg) {
+  auto next = walkBattle;
+  if (!next.win(egg) || prefs.putBytes("walkBattle", &next, sizeof(next)) != sizeof(next)) return false;
+  walkBattle = next;
+  return true;
+}
+
+bool Pet::hatchWalkEgg() {
+  if (!vacant || !walkBattle.count) return false;
+  const WalkEgg egg = walkBattle.eggs[0];
+  auto next = walkBattle;
+  for (int i = 1; i < next.count; ++i) next.eggs[i - 1] = next.eggs[i];
+  --next.count;
+  if (prefs.putBytes("walkBattle", &next, sizeof(next)) != sizeof(next)) return false;
+  walkBattle = next;
+  newEgg(egg.grade, egg.dex);
+  return true;
+}
+
 bool Pet::hatchEgg(uint8_t kind) {
   if (!vacant || kind >= EGG_KINDS || bag[eggItem(kind)] == 0) return false;
   bag[eggItem(kind)]--;
@@ -1221,21 +1255,30 @@ void Pet::stroke() {
 // cuidarse solo hasta la mitad, de una en una: primero comer, luego lavarse
 // (tambien si hay 2 cacas: es lo que pone enfermo), descansar y jugar. No cuenta
 // como cuidado del jugador (ni racha ni vinculo).
+void Pet::setAutoRaise(bool enabled) {
+  autoRaise = enabled;
+  if (enabled) {
+    for (int i = 0; i < 4; ++i) autoCare();
+  }
+}
+
 void Pet::autoCare() {
-  if (ceremony != CER_NONE || isEgg() || sleeping) return;
-  if (fullness < AUTO_CARE_FROM) {
-    fullness = AUTO_CARE_LEVEL;
+  if (vacant || ceremony != CER_NONE || isEgg() || sleeping || questAway()) return;
+  const int threshold = autoRaise ? 60 : AUTO_CARE_FROM;
+  const int target = autoRaise ? 85 : AUTO_CARE_LEVEL;
+  if (fullness < threshold) {
+    fullness = target;
     lastFood = FOOD_BERRY;
     eatUntil = millis() + EAT_ANIM_MS;
-  } else if (hygiene < AUTO_CARE_FROM || poops >= 2) {
-    if (hygiene < AUTO_CARE_LEVEL) hygiene = AUTO_CARE_LEVEL;
+  } else if (hygiene < threshold || poops >= 2) {
+    if (hygiene < target) hygiene = target;
     poops = 0;
     selfBathSeq++;
-  } else if (energy < AUTO_CARE_FROM) {
-    energy = AUTO_CARE_LEVEL;
+  } else if (energy < threshold) {
+    energy = target;
     selfDozeSeq++;
-  } else if (joy < AUTO_CARE_FROM) {
-    joy = AUTO_CARE_LEVEL;
+  } else if (joy < threshold) {
+    joy = target;
     playSeq++;
   } else {
     return;
@@ -1366,6 +1409,7 @@ void Pet::save() {
   prefs.putUInt("age", ageMinutes);
   prefs.putShort("dexn", speciesId);
   prefs.putShort("eggT2", eggTarget);
+  prefs.putUChar("walkEggGrade", walkEggGradeOverride);
   prefs.putUChar("crack", eggTaps);
   prefs.putUChar("mist", careMistakes);
   prefs.putBool("sleep", sleeping);
@@ -1421,6 +1465,14 @@ void Pet::load() {
   evoBoost = prefs.getBool("evob", false);
   raisedCount = prefs.getUShort("raised", 0);
   stepsTotal = prefs.getUInt("stpt", stepsToday);
+  if (prefs.getBytes("walkBattle", &walkBattle, sizeof(walkBattle)) != sizeof(walkBattle) ||
+      walkBattle.count > WALK_EGG_CAPACITY) {
+    walkBattle = {};
+    walkBattle.checkpoint = stepsTotal;
+    prefs.putBytes("walkBattle", &walkBattle, sizeof(walkBattle));
+  }
+  walkEggGradeOverride = prefs.getUChar("walkEggGrade", 0);
+  if (walkEggGradeOverride > 3) walkEggGradeOverride = 0;
   chessPtsTotal = prefs.getUInt("chst", 0);
   prefs.getBytes("plot", plotAt, sizeof(plotAt));
   plotWet = prefs.getUChar("plotw", 0);

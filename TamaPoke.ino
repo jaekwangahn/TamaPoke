@@ -26,6 +26,7 @@
 #include "mega.h"
 #include "sport.h"
 #include "gym.h"
+#include "gym_combat.h"
 #include "gyms.h"   // lideres, medallas y equipos (tools/gen_gyms.py)
 #include "fun.h"    // ocio: actividades segun el tipo
 #include "sdmon.h"
@@ -162,6 +163,7 @@ Btn buttons[4] = {
 #define FEED_Y 288    // y encima, si hay, otra fila con pescado y frutas (lo del ocio)
 #define FEED_H 72
 #define FEED_Y2 (FEED_Y - FEED_H - 6)
+static int autoNameHalfWidth = 0;
 #define STATUS_Y 22   // fila de arriba: racha, temperatura, bateria y puntos (centrada; mas abajo cabe mas)
 int16_t gPtsX0 = 258, gPtsX1 = 330;  // donde quedaron los puntos (tocarlos abre la tienda)
 
@@ -452,6 +454,13 @@ void setup() {
                   seen > 1767225600UL ? " (desde la ultima hora guardada)" : "");
   }
   pet.syncClock(e);
+  {
+    Preferences prefs;
+    if (prefs.begin("tamapoke", true)) {
+      pet.setAutoRaise(prefs.getBool("autoRaise", false));
+      prefs.end();
+    }
+  }
   farmAddDeepgong(pet, e);
   loadStudy();
   finishStudy(e);
@@ -537,6 +546,7 @@ void loop() {
   handleTouch();
   handleShake(now);
   handleSerial();
+  updateWalkEncounter();
   ensureMon();
 
   // pulsacion corta del PWR: pantalla on/off
@@ -638,7 +648,7 @@ void loop() {
     pet.setWeather(petWeather());
     // de noche, si nadie le apaga la luz, se duerme solo (y por la mañana se levanta)
     if (pet.lastSeenEpoch)
-      pet.nightCheck((int)((pet.lastSeenEpoch / 60) % 1440), idleSince(now, lastInteract) > 10UL * 60 * 1000);
+      pet.nightCheck((int)((pet.lastSeenEpoch / 60) % 1440), pet.autoRaiseEnabled() || idleSince(now, lastInteract) > 10UL * 60 * 1000);
   }
 
   // copia de seguridad diaria en la SD (una sola: la nueva sustituye a la de ayer),

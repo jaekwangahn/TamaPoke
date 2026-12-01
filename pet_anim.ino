@@ -149,7 +149,7 @@ uint8_t pmdFrameAt(const PmdAct &a, uint32_t t, bool loop) {
 
 // dibuja una accion anclada por la base (centro-x, suelo) y devuelve su escala
 // dibuja una accion de un PmdMon concreto (m); drawPmdAct usa el global pmd
-void drawPmdActM(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool loop, bool sil, uint8_t maxS) {
+static void drawPmdScaled(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool loop, bool sil, uint8_t maxS, bool large) {
   const PmdAct &a = m.acts[actId];
   if (!a.frames) return;
   uint8_t sBase = m.acts[PMD_IDLE].h ? 170 / m.acts[PMD_IDLE].h : 5;
@@ -159,6 +159,11 @@ void drawPmdActM(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool
   if (m.idleH && m.idleH * sBase <= PMD_SMALL_PX) sBase++;
   if (sBase > maxS) sBase = maxS;
   uint8_t s = sBase;
+  if (large) {
+    const int idleHeight = m.idleH ? m.idleH : m.acts[PMD_IDLE].h;
+    s = max(1, min(3 * int(sBase), min(192 / max(1, idleHeight), 236 / max(1, int(a.w)))));
+    cx = constrain(cx, 20 + a.w * s / 2, LCD_WIDTH - 20 - a.w * s / 2);
+  }
   while (s > 2 && a.h * s > 250) s--;  // acciones con frame grande (ataque)
   uint8_t fi = pmdFrameAt(a, t, loop);
   const uint8_t *fr = a.data + (uint32_t)fi * a.w * a.h;
@@ -178,6 +183,9 @@ void drawPmdActM(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool
               gfx->fillRect(x0 + c0 * s, y0 + r * s, len * s, s, sil ? INK_K : m.pal[k]);
             });
   }
+}
+void drawPmdActM(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool loop, bool sil, uint8_t maxS) {
+  drawPmdScaled(m, actId, cx, groundY, t, loop, sil, maxS, false);
 }
 void drawPmdAct(uint8_t actId, int cx, int groundY, uint32_t t, bool loop, bool sil, uint8_t maxS) {
   drawPmdActM(pmd, actId, cx, groundY, t, loop, sil, maxS);
@@ -497,7 +505,7 @@ void drawPetPMD() {
                 (m == MOOD_HAPPY && !timeLeft(reactUntil) && beh.activity == ACT_HOP && beh.mode == 0) ||
                 (m == MOOD_EATING && eatStyle == 1);
   int salto = brinca ? (int)((m == MOOD_EATING ? 10 : 22) * fabsf(sinf(now * 0.012f))) : 0;
-  drawPmdAct(act, (int)beh.x + tirita, PET_GROUND - salto, now - beh.t0, loop || act == PMD_IDLE, false, 5);
+  drawPmdScaled(pmd, act, (int)beh.x + tirita, PET_GROUND - salto, now - beh.t0, loop || act == PMD_IDLE, false, 5, true);
   if (gHoliday == HOL_CHRISTMAS) drawSantaHat(gPmdTopX, gPmdTopY + 8);
   else if (gHoliday == HOL_BIRTHDAY) drawPartyHat(gPmdTopX, gPmdTopY + 8);
   else if (pet.accWorn) drawAccessory(pet.accWorn - 1, gPmdTopX, gPmdTopY + 8);
@@ -515,7 +523,7 @@ void drawPetPMD() {
 
 // sprite animado desde la SD: zoom entero por pixel, frames a su ritmo
 void drawPetSD() {
-  int s = mon.scale;
+  const int s = max(1, min(3 * int(mon.scale), min(236 / int(mon.w), 184 / int(mon.h))));
   int w = mon.w * s, h = mon.h * s;
   int x = CX - w / 2;
   int y = PET_CY - h / 2;

@@ -2764,3 +2764,65 @@ TEST(shop, level_potion_is_purchased_used_and_saved) {
   CHECK(!r.useLevelPotion());
   CHECK_EQ(r.bag[ITEM_POTION_LEVEL], uint16_t(1));
 }
+
+TEST(pet, explicit_auto_raise_restores_all_four_needs) {
+  Pet pet;
+  makePet(pet, 4);
+  setStats(pet, 45, 45, 45, 45);
+  pet.poops = 2;
+  pet.setAutoRaise(true);
+  CHECK(pet.autoRaiseEnabled());
+  CHECK_EQ(pet.lowestStat(), uint8_t(85));
+  CHECK_EQ(pet.poops, uint8_t(0));
+  pet.setAutoRaise(false);
+  CHECK(!pet.autoRaiseEnabled());
+  setStats(pet, 50, 50, 50, 50);
+  advance(pet, 1);
+  CHECK(pet.lowestStat() < 60);
+}
+
+TEST(pet, walk_battle_checkpoint_and_fixed_species_reward_survive_reload) {
+  Pet p;
+  makePet(p, 4);
+  p.addSteps(499);
+  CHECK(!p.beginWalkBattle());
+  p.addSteps(1);
+  CHECK(p.beginWalkBattle());
+  CHECK(!p.beginWalkBattle());
+  CHECK(p.winWalkBattle({129, 2}));
+
+  Pet q;
+  q.begin();
+  CHECK_EQ(q.stepsTotal, uint32_t(500));
+  CHECK_EQ(q.walkBattle.medals, uint32_t(1));
+  CHECK_EQ(q.walkBattle.count, uint8_t(1));
+  CHECK(!q.beginWalkBattle());
+  CHECK(!q.hatchWalkEgg());
+  q.vacant = true;
+  CHECK(q.hatchWalkEgg());
+  CHECK_EQ(q.eggRarity(), uint8_t(R_LEGENDARIO));
+
+  Pet r;
+  r.begin();
+  CHECK_EQ(r.walkBattle.count, uint8_t(0));
+  CHECK_EQ(r.eggRarity(), uint8_t(R_LEGENDARIO));
+  r.eggTap(); r.eggTap(); r.eggTap();
+  CHECK_EQ(r.speciesId, int16_t(129));
+}
+
+TEST(pet, walk_battle_queue_preserves_steps_until_an_egg_is_claimed) {
+  WalkBattleProgress progress;
+  progress.checkpoint = 123;
+  for (uint8_t i = 0; i < WALK_EGG_CAPACITY; ++i) CHECK(progress.win({4, 0}));
+  CHECK(!progress.begin(1623));
+  CHECK_EQ(progress.checkpoint, uint32_t(123));
+  CHECK(!progress.win({25, 1}));
+  --progress.count;
+  CHECK(progress.begin(1623));
+  CHECK_EQ(progress.checkpoint, uint32_t(623));
+  CHECK_EQ(walkEggGrade(64), uint8_t(0));
+  CHECK_EQ(walkEggGrade(65), uint8_t(1));
+  CHECK_EQ(walkEggGrade(93), uint8_t(2));
+  CHECK_EQ(walkRivalLevel(2, -8), 1);
+  CHECK_EQ(walkRivalLevel(997, 8), 999);
+}

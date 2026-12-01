@@ -4,7 +4,7 @@
 // Dibuja un frame y devuelve true si lo ha volcado al panel.
 bool render() {
   // enchufado y sin tocar: reloj de espera (antes que nada: no es una pantalla "quieta")
-  if (!pet.awaitingStarter() && !wifiPortalActive() && !studyScreenOpen() && standbyClock(powerCtx(millis()))) {
+  if (!pet.awaitingStarter() && !wifiPortalActive() && !studyScreenOpen() && !gymsOpen && standbyClock(powerCtx(millis()))) {
     screenKeyValid = false;
     renderStandby();
     return true;
@@ -121,8 +121,11 @@ bool render() {
     printT(reg);
   } else {
     const DexEntry &d = companionEntry(pet.speciesId);
-    char name[48], nb[40];
+    char name[64], nb[40];
     snprintf(name, sizeof(name), T(S_NAME_FMT), pet.shiny ? "*" : "", petName(nb, sizeof(nb)), pet.level());
+    if (pet.autoRaiseEnabled()) strlcat(name, "  AUTO", sizeof(name));
+    const int nameSize = textW(name, 3) <= 290 ? 3 : 2;
+    autoNameHalfWidth = textW(name, nameSize) / 2 + 8;
     drawHeader(name, gNight ? UI_INK_NIGHT : d.accent, statusMsg());
     drawGrassPrize();  // detras del bicho
     drawVisitor(millis());
@@ -561,7 +564,7 @@ void drawEvolveFX(uint32_t now) {
 
 void drawPet() {
   if (pet.speciesId == DEEPGONG_ID) {
-    const int scale = 4 + (pet.level() >= 6) + (pet.level() >= 16);
+    const int scale = 7;
     drawDeepgongPet(CX, PET_GROUND, scale, pet.showHeart(), pet.level());
     if (pet.showHeart()) drawMap(SPR_HEART, 32, CX + 55, PET_CY - 85, 2, false);
     return;
@@ -591,7 +594,7 @@ void drawPet() {
     return;
   }
   const Species &sp = SPECIES[fi];
-  int s = sp.scale;
+  int s = min(3 * int(sp.scale), 6);
   int x = CX - 16 * s;
   int y = PET_CY - 16 * s;
 
