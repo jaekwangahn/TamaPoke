@@ -59,7 +59,7 @@ int request(const char *action, const String &secret, JsonDocument &payload, Jso
   serializeJson(payload, body);
   const int status = http.POST(body);
   const int length = http.getSize();
-  if (status == 200 && (length < 1 || length > 1024 ||
+  if (status == 200 && (length < 1 || length > 2048 ||
                          deserializeJson(reply, http.getString()))) {
     http.end();
     return -1;
@@ -116,7 +116,7 @@ void run(void *) {
                           ? min(duration, session.deadline - wall) : 0,
                        code, linked, checked, completed, online, bool(utc),
                        online && linked ? badges : OfficeBadges{},
-                       online && linked ? information : OfficeInformation{}};
+                       linked ? information : OfficeInformation{}};
     portENTER_CRITICAL(&viewLock);
     view = current;
     portEXIT_CRITICAL(&viewLock);
@@ -124,14 +124,39 @@ void run(void *) {
       JsonDocument payload, reply;
       payload.to<JsonObject>();
       const char *action = pairing ? "pair" : checkin ? "checkin" : completed ? "focus" : "status";
+      if (!strcmp(action, "status")) payload["displayVersion"] = 1;
       if (!strcmp(action, "focus")) {
         payload["event"] = session.id;
         payload["started"] = session.started;
       }
       const int status = request(action, secret, payload, reply);
       if (!strcmp(action, "status")) {
-        information = {};
         if (status == 200) {
+          const OfficeInformation last = information;
+          information = {};
+          information.fetched = millis();
+          const JsonObjectConst display = reply["display"];
+          information.serverNow = display["now"] | uint32_t(0);
+          information.meetingAt = display["meetingAt"] | uint32_t(0);
+          information.meetingAlerts = display["meetingAlerts"] | true;
+          information.badgeAlerts = display["badgeAlerts"] | true;
+          information.showOther = display["showOther"] | true;
+          information.brightness = display["brightness"] | 0;
+          information.quietFrom = display["quietFrom"] | -1;
+          information.quietTo = display["quietTo"] | -1;
+          for (int i = 0; i < 3; ++i) {
+            const int panel = display["favorites"][i] | i;
+            if (panel >= 0 && panel < 4) information.favorites[i] = panel;
+          }
+          const JsonObjectConst sensor = display["environment"];
+          information.sensorAge = sensor["age"] | uint32_t(0);
+          information.sensorOffline = !strcmp(sensor["state"] | "", "offline");
+          const char *measures[] = {"temperature", "humidity", "co2"};
+          for (int i = 0; i < 3; ++i) {
+            if (!sensor[measures[i]].is<float>()) continue;
+            information.sensorValues[i] = sensor[measures[i]].as<float>();
+            information.sensorFields |= 1 << i;
+          }
           const JsonObjectConst info = reply["information"];
           const JsonObjectConst printer = info["bambu"];
           auto &bambu = information.bambu;
@@ -143,13 +168,23 @@ void run(void *) {
           bambu.chamber = printer["chamber"] | -1;
           bambu.layer = printer["layer"] | -1;
           bambu.layers = printer["layers"] | -1;
+          information.bambuAvailable = !printer.isNull();
+          information.bambuAt = information.bambuAvailable ? information.serverNow : last.bambuAt;
+          if (!information.bambuAvailable) bambu = last.bambu;
           strlcpy(information.slack, info["slackPresence"] | "", sizeof(information.slack));
           strlcpy(information.officeStatus, info["officeStatus"] | "", sizeof(information.officeStatus));
+          information.codexAvailable = !info["codex"].isNull();
+          information.codexAt = information.codexAvailable ? information.serverNow : last.codexAt;
           for (int i = 0; i < 2; ++i) {
             const JsonObjectConst window = info["codex"][i];
             information.codexRemaining[i] = window["remaining"] | -1;
             information.codexWindow[i] = window["minutes"] | 0;
             information.codexReset[i] = window["resetAt"] | uint32_t(0);
+            if (info["codex"].isNull()) {
+              information.codexRemaining[i] = last.codexRemaining[i];
+              information.codexWindow[i] = last.codexWindow[i];
+              information.codexReset[i] = last.codexReset[i];
+            }
           }
         }
         const JsonObjectConst counts = reply["badges"].as<JsonObjectConst>();
@@ -177,6 +212,7 @@ void run(void *) {
         prefs.remove("session");
         linked = checked = checkin = false;
         badges = {};
+        information = {};
         secret = "";
         session = {};
       } else if (status == 400 && completed && !strcmp(action, "focus") &&

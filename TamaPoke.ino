@@ -864,6 +864,11 @@ void updateBrightness(uint32_t now) {
   PowerCtx c = powerCtx(now);
   dimStage = dimStageFor(c.idleMs);
   uint8_t target = brightnessFor(c);
+  if (officeMenuOpen) {
+    const uint8_t officeLimit = officeView().information.brightness;
+    if (officeLimit > 0 && officeLimit <= 100)
+      target = min(target, uint8_t(180 * officeLimit / 100));
+  }
   static uint8_t current = 255;
   if (target != current) {
     current = target;

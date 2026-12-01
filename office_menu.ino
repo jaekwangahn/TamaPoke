@@ -6,6 +6,7 @@ static constexpr HomeDestination OFFICE_DESTINATIONS[] = {
   {321, 309, 0xCA50, S_OFFICE_SLACK},
   {57, 207, 0x348D, S_OFFICE_CODEX},
   {143, 388, 0x064A, S_OFFICE_CODEX},
+  {322, 388, 0x0489, S_OFFICE_MEET},
 };
 
 static void officeText(const char *text, int x, int y, int size, uint16_t color) {
@@ -61,20 +62,56 @@ static void drawOfficeIcon(int i, int x, int y, uint16_t color) {
   }
 }
 
+static int officePanel(int slot, const OfficeInformation &info) {
+  if (slot == 5) return info.favorites[0];
+  if (slot == 1) return info.favorites[1];
+  if (slot == 6) return info.favorites[2];
+  if (slot != 7) return -1;
+  for (int panel = 0; panel < 4; ++panel)
+    if (panel != info.favorites[0] && panel != info.favorites[1] && panel != info.favorites[2]) return panel;
+  return -1;
+}
+
+static const char *officePanelLabel(int panel) {
+  switch (panel) {
+    case 0: return T(S_OFFICE_CODEX);
+    case 1: return "Bambu Lab";
+    case 2: return T(S_OFFICE_MEET);
+    default: return "Environment";
+  }
+}
+
+static int activeOfficePanel = -1;
+static uint8_t environmentMetric = 0;
+static bool bambuDetails = false;
+
 void drawOfficeMenuTiles() {
-  const auto badges = officeView().badges;
-  const uint8_t counts[] = {0, badges.meetings, badges.approvals, badges.direct, badges.slack, 0, 0};
+  const auto state = officeView();
+  const auto &info = state.information;
+  const bool showBadges = info.badgeAlerts && !info.alertsMuted(info.fetched ? (millis() - info.fetched)/1000 : 0);
+  const auto badges = showBadges ? state.badges : OfficeBadges{};
+  const uint8_t counts[] = {0, badges.meetings, badges.approvals, badges.direct, badges.slack, 0, 0, 0};
   for (int i = 0; i < int(sizeof(OFFICE_DESTINATIONS) / sizeof(OFFICE_DESTINATIONS[0])); ++i) {
+    if (i == 7 && !info.showOther) continue;
     const auto &item = OFFICE_DESTINATIONS[i];
-    if (i == 6) {
+    const int panel = officePanel(i, state.information);
+    const int icon = panel < 0 ? i : panel == 0 ? 5 : panel == 1 ? 6 : panel == 2 ? 1 : 4;
+    if (panel >= 0) {
       gfx->fillCircle(item.x, item.y, 33, item.color);
-      officeText("Bambu", item.x, item.y + 35, 1, UI_WHITE);
+      officeText(officePanelLabel(panel), item.x, item.y + 35, 1, UI_WHITE);
+      for (int rank = 0; rank < 3; ++rank) {
+        if (state.information.favorites[rank] != panel) continue;
+        const char label[] = {char('1' + rank), 0};
+        gfx->fillCircle(item.x - 21, item.y - 23, 9, 0x0884);
+        officeText(label, item.x - 21, item.y - 27, 1, UI_WHITE);
+      }
     } else drawHomeMenuTile(item);
-    drawOfficeIcon(i, item.x, item.y, item.color);
-    if (counts[i]) {
+    drawOfficeIcon(icon, item.x, item.y, item.color);
+    const int count = panel == 2 ? badges.meetings : i == 1 ? 0 : counts[i];
+    if (count) {
       char label[4];
-      if (counts[i] >= 100) snprintf(label, sizeof(label), "99+");
-      else snprintf(label, sizeof(label), "%u", unsigned(counts[i]));
+      if (count >= 100) snprintf(label, sizeof(label), "99+");
+      else snprintf(label, sizeof(label), "%u", unsigned(count));
       const int x = item.x + 18, y = item.y - 36;
       const int width = textW(label, 2) + 10;
       gfx->fillRoundRect(x - width / 2, y, width, 23, 11, 0xB8A6);
@@ -85,9 +122,12 @@ void drawOfficeMenuTiles() {
 }
 
 bool openOfficeMenuTile(int16_t x, int16_t y) {
+  const auto info = officeView().information;
   for (int i = 0; i < int(sizeof(OFFICE_DESTINATIONS) / sizeof(OFFICE_DESTINATIONS[0])); ++i) {
+    if (i == 7 && !info.showOther) continue;
     if (!homeMenuHit(OFFICE_DESTINATIONS[i], x, y)) continue;
     officePage = i;
+    activeOfficePanel = officePanel(i, info);
     officeMenuOpen = true;
     officeBegin();
     sfxPlay(SFX_TAP);
@@ -103,97 +143,130 @@ void officeMenuBack() {
 
 static uint8_t codexGaugeWindow = 0;
 
-static void renderCodexGauge(const OfficeInformation &info) {
-  const bool hasSecond = info.codexRemaining[1] >= 0;
-  const int window = hasSecond ? codexGaugeWindow : 0;
-  const int percent = constrain(int(info.codexRemaining[window]), 0, 100);
-  constexpr int centerY = 224, radius = 106, halfWidth = 12;
-  constexpr uint16_t sky = 0x665E, track = 0x192C;
+static void renderOfficeGauge(const char *title, const char *value, const char *detail,
+                              const char *footer, int percent, uint16_t color, bool stale) {
+  constexpr int centerY = 224, radius = 106, width = 12;
   gfx->fillScreen(0x0884);
-  for (int r = radius - halfWidth; r <= radius + halfWidth; ++r)
-    gfx->drawCircle(CX, centerY, r, track);
+  if (stale) color = 0x8CB2;
+  for (int r = radius - width; r <= radius + width; ++r)
+    gfx->drawCircle(CX, centerY, r, 0x192C);
   if (percent > 0) {
-    const int end = percent * 360;
-    for (int step = 0; step <= end; step += 30) {
-      const float angle = float(step) * 0.000174532925f;
+    for (int step = 0; step <= min(percent, 100) * 12; step += 3) {
+      const float angle = step * (PI / 600.0f);
       gfx->fillCircle(CX + int(roundf(sinf(angle) * radius)),
-                      centerY - int(roundf(cosf(angle) * radius)), halfWidth, sky);
+                      centerY - int(roundf(cosf(angle) * radius)), width, color);
     }
   }
-  officeText(T(S_OFFICE_CODEX), CX, 62, 2, UI_WHITE);
-  char label[32];
-  snprintf(label, sizeof(label), "%d%%", percent);
-  officeText(label, CX, 185, 7, sky);
-  const long minutes = info.codexWindow[window];
-  if (minutes >= 1440 && minutes % 1440 == 0)
-    snprintf(label, sizeof(label), "%ld-day limit", minutes / 1440);
-  else if (minutes >= 60 && minutes % 60 == 0)
-    snprintf(label, sizeof(label), "%ld-hour limit", minutes / 60);
-  else if (minutes > 0)
-    snprintf(label, sizeof(label), "%ld-minute limit", minutes);
-  else
-    snprintf(label, sizeof(label), "Remaining");
-  officeText(label, CX, 252, 2, 0xB5DB);
-  if (hasSecond) officeText("Tap ring to switch", CX, 279, 1, 0xB5DB);
-  if (info.codexReset[window]) {
-    time_t reset = time_t(info.codexReset[window]) + 9 * 3600;
-    tm korean{};
-    gmtime_r(&reset, &korean);
-    strftime(label, sizeof(label), "Reset %m/%d %H:%M KST", &korean);
-    officeText(label, CX, 351, 2, 0xB5DB);
-  }
+  officeText(title, CX, 62, 2, UI_WHITE);
+  officeText(value, CX, 190, 4, color);
+  officeText(detail, CX, 251, 2, UI_WHITE);
+  officeText(footer, CX, 351, 2, 0xB5DB);
+  gfx->fillRoundRect(CX - 63, 390, 126, 38, 16, 0x2337);
+  officeText(T(S_BACK), CX, 400, 2, UI_WHITE);
 }
 
-static void renderBambu(const BambuView &p) {
-  constexpr uint16_t green = 0x37EA, dim = 0x2A4C;
-  gfx->fillScreen(0x0864);
-  officeText("Bambu Lab", CX, 53, 3, UI_WHITE);
-  officeText(p.state[0] ? p.state : (p.progress >= 0 ? "LIVE" : "No printer data"), CX, 89, 2, green);
-  char value[30];
-  constexpr int ry = 190, radius = 72;
-  gfx->fillArc(CX, ry, radius, radius - 10, 0, 360, dim);
-  if (p.progress > 0)
-    gfx->fillArc(CX, ry, radius, radius - 10, 270, 270 + p.progress * 3.6f, green);
-  if (p.progress >= 0) snprintf(value, sizeof(value), "%d%%", p.progress);
-  else strcpy(value, "--");
-  officeText(value, CX, 171, 4, green);
-  if (p.minutes >= 0) {
-    snprintf(value, sizeof(value), "%ld min", long(p.minutes));
-    officeText(value, CX, 216, 2, UI_WHITE);
+static void renderOfficeMonitor(OfficeView state, int panel) {
+  const auto &info = state.information;
+  const uint32_t age = info.fetched ? (millis() - info.fetched) / 1000 : 0;
+  const bool stale = !state.online || age >= 60;
+  char value[24] = "--", detail[32] = "", footer[32] = "";
+  const uint32_t lastUpdate = panel == 0 ? info.codexAt : panel == 1 ? info.bambuAt : info.serverNow;
+  const bool sourceStale = (panel == 0 && !info.codexAvailable) || (panel == 1 && !info.bambuAvailable);
+  if ((stale || sourceStale) && info.fetched) {
+    if (lastUpdate) {
+      const time_t last = time_t(lastUpdate) + 9 * 3600;
+      tm kst{};
+      gmtime_r(&last, &kst);
+      strftime(footer, sizeof(footer), "Last %H:%M KST", &kst);
+    } else snprintf(footer, sizeof(footer), "Last sync %lum ago", (unsigned long)(age / 60));
   }
-  const char* titles[] = {"Nozzle", "Bed", "Chamber"};
-  const int values[] = {p.nozzle, p.bed, p.chamber};
-  const int thresholds[] = {300, 120, 80};
-  const uint16_t colors[] = {0xFDD4, 0x665E, green};
-  for (int i = 0; i < 3; ++i) {
-    const int x = CX + (i - 1) * 111;
-    gfx->fillArc(x, 313, 37, 31, 135, 405, dim);
-    if (values[i] > 0)
-      gfx->fillArc(x, 313, 37, 31, 135, 135 + 270.0f * min(values[i], thresholds[i]) / thresholds[i], colors[i]);
-    if (values[i] >= 0) snprintf(value, sizeof(value), "%dC", values[i]);
-    else strcpy(value, "--");
-    officeText(value, x, 303, 2, UI_WHITE);
-    officeText(titles[i], x, 350, 1, colors[i]);
+  int percent = 0;
+  uint16_t color = 0x665E;
+  bool expired = stale || sourceStale;
+  if (panel == 0) {
+    const int window = info.codexRemaining[1] >= 0 ? codexGaugeWindow : 0;
+    if (info.codexRemaining[window] >= 0) {
+      percent = info.codexRemaining[window];
+      snprintf(value, sizeof(value), "%d%%", percent);
+      if (!expired && info.codexReset[window]) {
+        const time_t reset = time_t(info.codexReset[window]) + 9 * 3600;
+        tm kst{};
+        gmtime_r(&reset, &kst);
+        strftime(footer, sizeof(footer), "Reset %m/%d %H:%M KST", &kst);
+      }
+      snprintf(detail, sizeof(detail), "%ld min window", long(info.codexWindow[window]));
+    }
+  } else if (panel == 1) {
+    color = 0x37EA;
+    const auto &p = info.bambu;
+    if (p.progress >= 0) {
+      percent = p.progress;
+      snprintf(value, sizeof(value), "%d%%", percent);
+    }
+    if (p.minutes >= 0) snprintf(detail, sizeof(detail), "%ld min left", long(p.minutes));
+    if (bambuDetails) {
+      if (p.nozzle >= 0 || p.bed >= 0 || p.chamber >= 0) {
+        char nozzle[8] = "--", bed[8] = "--", chamber[8] = "--";
+        if (p.nozzle >= 0) snprintf(nozzle, sizeof(nozzle), "%dC", p.nozzle);
+        if (p.bed >= 0) snprintf(bed, sizeof(bed), "%dC", p.bed);
+        if (p.chamber >= 0) snprintf(chamber, sizeof(chamber), "%dC", p.chamber);
+        snprintf(detail, sizeof(detail), "N %s  B %s  C %s", nozzle, bed, chamber);
+      }
+      if (!expired && p.layer >= 0 && p.layers > 0)
+        snprintf(footer, sizeof(footer), "Layer %ld/%ld", long(p.layer), long(p.layers));
+    } else if (!expired && p.state[0]) {
+      if (p.nozzle >= 0 && p.bed >= 0)
+        snprintf(footer, sizeof(footer), "%s | N %dC / B %dC", p.state, p.nozzle, p.bed);
+      else snprintf(footer, sizeof(footer), "%s", p.state);
+    }
+  } else if (panel == 2 && info.serverNow) {
+    if (info.meetingAt > uint64_t(info.serverNow) + age) {
+      const uint32_t seconds = info.meetingAt - info.serverNow - age;
+      const uint32_t minutes = (seconds + 59) / 60;
+      if (minutes < 60) snprintf(value, sizeof(value), "%lu min", (unsigned long)minutes);
+      else snprintf(value, sizeof(value), "%luh %02lum", (unsigned long)(minutes / 60), (unsigned long)(minutes % 60));
+      percent = 100 - min(uint32_t(100), minutes * 100 / 60);
+      const time_t start = time_t(info.meetingAt) + 9 * 3600;
+      tm kst{};
+      gmtime_r(&start, &kst);
+      strftime(detail, sizeof(detail), "%m/%d %H:%M KST", &kst);
+      if (!stale && info.meetingAlerts && !info.alertsMuted(age) && minutes <= 10) color = minutes <= 5 ? 0xFB0D : 0xFE29;
+    } else if (!stale) strcpy(detail, "No upcoming meeting");
+  } else if (panel == 3) {
+    color = 0x3F19;
+    const char *labels[] = {"Temperature", "Humidity", "CO2"};
+    const char *units[] = {"C", "%", " ppm"};
+    const int metric = environmentMetric;
+    snprintf(detail, sizeof(detail), "%s", labels[metric]);
+    if (info.sensorFields & (1 << metric)) {
+      const float reading = info.sensorValues[metric];
+      snprintf(value, sizeof(value), "%.0f%s", reading, units[metric]);
+      percent = constrain(int(metric == 0 ? reading * 2 : metric == 1 ? reading : reading / 20), 0, 100);
+    }
+    expired = stale || info.sensorOffline || (info.sensorFields && uint64_t(info.sensorAge) + age >= 180);
+    if (expired && info.sensorFields && info.serverNow) {
+      const uint32_t last = info.serverNow > info.sensorAge ? info.serverNow - info.sensorAge : 0;
+      if (last) {
+        const time_t at = time_t(last) + 9 * 3600;
+        tm kst{};
+        gmtime_r(&at, &kst);
+        strftime(footer, sizeof(footer), "Last %H:%M KST", &kst);
+      }
+    } else if (!expired) strcpy(footer, info.sensorFields ? "Tap ring to switch" : "No sensor data");
   }
-  if (p.layer >= 0 && p.layers > 0) {
-    snprintf(value, sizeof(value), "Layer %ld/%ld", long(p.layer), long(p.layers));
-    officeText(value, CX, 370, 1, UI_WHITE);
-  }
-  gfx->fillRoundRect(CX - 63, 392, 126, 37, 16, 0x2337);
-  officeText(T(S_BACK), CX, 403, 2, UI_WHITE);
+  if (expired) {
+    if (!footer[0]) strcpy(footer, "Waiting for data");
+    else if (detail[0]) {
+      const size_t used = strlen(detail);
+      snprintf(detail + used, sizeof(detail) - used, " / stale");
+    } else strcpy(detail, "Waiting for refresh");
+  } else if (!detail[0] && !strcmp(value, "--")) strcpy(detail, "Waiting for data");
+  renderOfficeGauge(officePanelLabel(panel), value, detail, footer, percent, color, expired);
 }
 
 void renderOfficeMenu() {
-  if (officePage == 6) {
-    renderBambu(officeView().information.bambu);
-    gfx->flush();
-    return;
-  }
-  const auto info = officeView().information;
-  if (officePage == 5 && info.codexRemaining[0] >= 0) {
-    renderCodexGauge(info);
-    gfx->fillRoundRect(CX - 63, 390, 126, 38, 16, 0x2337);
-    officeText(T(S_BACK), CX, 400, 2, UI_WHITE);
+  if (activeOfficePanel >= 0) {
+    renderOfficeMonitor(officeView(), activeOfficePanel);
     gfx->flush();
     return;
   }
@@ -237,14 +310,13 @@ void renderOfficeMenu() {
 }
 
 void officeMenuTap(int16_t x, int16_t y) {
-  if (officePage == 6) {
-    if (abs(x - CX) <= 65 && y >= 391 && y <= 430) officeMenuBack();
-    return;
-  }
-  if (officePage == 5 && officeView().information.codexRemaining[0] >= 0) {
+  if (activeOfficePanel >= 0) {
     if (abs(x - CX) <= 65 && y >= 390 && y <= 430) officeMenuBack();
-    else if (abs(x - CX) <= 120 && y >= 105 && y <= 344 &&
-             officeView().information.codexRemaining[1] >= 0) codexGaugeWindow ^= 1;
+    else if (abs(x - CX) <= 120 && y >= 105 && y <= 344) {
+      if (activeOfficePanel == 0 && officeView().information.codexRemaining[1] >= 0) codexGaugeWindow ^= 1;
+      if (activeOfficePanel == 1) bambuDetails = !bambuDetails;
+      if (activeOfficePanel == 3) environmentMetric = (environmentMetric + 1) % 3;
+    }
     return;
   }
   if (abs(x - CX) <= 65 && y >= 365 && y <= 413) {
