@@ -29,6 +29,7 @@
 #include "gym_combat.h"
 #include "dial_numerals.h"
 #include "office_timer.h"
+#include "office_pet.h"
 #include "home_menu.h"
 #include "gyms.h"   // lideres, medallas y equipos (tools/gen_gyms.py)
 #include "fun.h"    // ocio: actividades segun el tipo
@@ -489,6 +490,7 @@ void setup() {
 
   netSetUsb(usbPresent());
   netBegin();  // tiempo cada hora y, con USB, Stack-chan (en el otro nucleo)
+  officeBegin();
 
   lastInteract = lastUserAt = millis();
 }
@@ -519,6 +521,7 @@ void loop() {
   uint32_t now = millis();
   pet.update(now);
   updateStudy(now);
+  officePetTick(now);
 
   // el amplificador sigue al estado de sueno (la llamada sale sola si no cambia).
   // Aqui cubre todas las vias: el boton de luz, el sueno nocturno y el que llega

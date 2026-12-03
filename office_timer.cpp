@@ -7,13 +7,16 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_random.h>
+#include "office_pet.h"
 #include "office_roots.h"
 #include "rtcbat.h"
 #include "walltime.h"
 
 namespace {
 constexpr uint32_t duration = 1500;
+constexpr uint32_t petPoll = 12000, protocolRecheck = 300000;
 constexpr char endpoint[] = "https://office.ajkwin.net/api/tamapoke/";
+enum class OfficePoll : uint8_t { Skipped, Served, Unauthorized };
 struct Session {
   uint32_t started;
   uint32_t deadline;
@@ -66,6 +69,97 @@ int request(const char *action, const String &secret, JsonDocument &payload, Jso
   }
   http.end();
   return status;
+}
+
+const char *petStateName(OfficePetState state) {
+  switch (state) {
+    case OfficePetState::Awake: return "awake";
+    case OfficePetState::Sleeping: return "sleeping";
+    case OfficePetState::Egg: return "egg";
+    case OfficePetState::Busy: return "busy";
+    default: return "empty";
+  }
+}
+
+const char *petResultName(OfficePetResult result) {
+  switch (result) {
+    case OfficePetResult::Applied: return "applied";
+    case OfficePetResult::Rejected: return "rejected";
+    default: return "uncertain";
+  }
+}
+
+OfficePetCommand readPetCommand(JsonObjectConst json, const char *currentKey) {
+  OfficePetCommand command;
+  const char *id = json["id"] | "";
+  const char *key = json["key"] | "";
+  const char *action = json["action"] | "";
+  if (strlen(id) != 32 || strspn(id, "0123456789abcdef") != 32 || strcmp(key, currentKey))
+    return command;
+  if (!strcmp(action, "feed")) command.action = OfficePetAction::Feed;
+  else if (!strcmp(action, "play")) command.action = OfficePetAction::Play;
+  else if (!strcmp(action, "clean")) command.action = OfficePetAction::Clean;
+  else return command;
+  strlcpy(command.id, id, sizeof(command.id));
+  strlcpy(command.key, key, sizeof(command.key));
+  return command;
+}
+
+__attribute__((noinline)) OfficePoll pollPet(bool online, bool linked, const String &secret) {
+  static uint32_t nextUpdate = 0;
+  static bool wasConnected = false;
+  static bool endpointAvailable = false;
+  static char lastAckAttempt[sizeof(OfficePetAck::id)] = {};
+  if (!online || !linked) {
+    wasConnected = false;
+    return OfficePoll::Skipped;
+  }
+  const auto frame = officePetRead();
+  if (!frame.ready) {
+    wasConnected = false;
+    return OfficePoll::Skipped;
+  }
+
+  const uint32_t tick = millis();
+  if (!wasConnected) nextUpdate = tick;
+  wasConnected = true;
+  const bool newAck = endpointAvailable && frame.ack.id[0] &&
+    strcmp(frame.ack.id, lastAckAttempt);
+  if (!newAck && int32_t(tick - nextUpdate) < 0) return OfficePoll::Skipped;
+  strlcpy(lastAckAttempt, frame.ack.id, sizeof(lastAckAttempt));
+
+  JsonDocument payload, reply;
+  const auto &snapshot = frame.snapshot;
+  JsonObject json = payload["snapshot"].to<JsonObject>();
+  json["key"] = snapshot.key;
+  json["nickname"] = snapshot.nickname;
+  json["species"] = snapshot.species;
+  json["level"] = snapshot.level;
+  json["fullness"] = snapshot.fullness;
+  json["joy"] = snapshot.joy;
+  json["energy"] = snapshot.energy;
+  json["hygiene"] = snapshot.hygiene;
+  json["bond"] = snapshot.bond;
+  json["state"] = petStateName(snapshot.state);
+  json["sick"] = snapshot.sick;
+  if (frame.ack.id[0]) {
+    JsonObject ack = payload["ack"].to<JsonObject>();
+    ack["id"] = frame.ack.id;
+    ack["result"] = petResultName(frame.ack.result);
+  } else {
+    payload["ack"] = nullptr;
+  }
+
+  const int status = request("pet-sync", secret, payload, reply);
+  const bool accepted = status == 200 && reply.as<JsonObjectConst>().containsKey("command");
+  if (accepted) {
+    if (!endpointAvailable) Serial.println("OFFICE PET SYNC READY");
+    officePetReceive(frame.ack, readPetCommand(reply["command"].as<JsonObjectConst>(), snapshot.key));
+  }
+  endpointAvailable = accepted;
+  const bool unsupported = status == 404 || status == 400 || (status == 200 && !accepted);
+  nextUpdate = millis() + (unsupported ? protocolRecheck : petPoll);
+  return status == 401 ? OfficePoll::Unauthorized : OfficePoll::Served;
 }
 
 void run(void *) {
@@ -216,6 +310,7 @@ void run(void *) {
         linked = checked = checkin = false;
         badges = {};
         information = {};
+        officePetReset();
         secret = "";
         session = {};
       } else if (status == 400 && completed && !strcmp(action, "focus") &&
@@ -223,6 +318,8 @@ void run(void *) {
         session = {};
       }
       nextRequest = millis() + (pairing || completed || checkin ? 5000 : 20000);
+    } else if (pollPet(online, linked, secret) == OfficePoll::Unauthorized) {
+      nextRequest = millis();
     }
     vTaskDelay(pdMS_TO_TICKS(200));
   }
@@ -232,7 +329,7 @@ void run(void *) {
 void officeBegin() {
   if (commands) return;
   commands = xQueueCreate(4, sizeof(OfficeCommand));
-  if (commands && xTaskCreate(run, "office_timer", 8192, nullptr, 1, nullptr) != pdPASS) {
+  if (commands && xTaskCreate(run, "office_timer", 12288, nullptr, 1, nullptr) != pdPASS) {
     vQueueDelete(commands);
     commands = nullptr;
   }
